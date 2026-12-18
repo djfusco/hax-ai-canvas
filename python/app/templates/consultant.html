@@ -427,12 +427,18 @@
       <article class="cc-card cc-plan" id="cc-build-pages" hidden>
         <div class="cc-head"><h2>3. Review the pages</h2>
           <div class="cc-row">
+            <button id="cc-build-open-hax" type="button" class="cc-btn" hidden
+              aria-describedby="cc-build-open-hax-help">Open in HAX ↗</button>
             <a id="cc-build-imscc" class="cc-btn cc-btn-quiet" href="#" download>Download for Canvas (.imscc)</a>
             <a id="cc-build-zip" class="cc-btn cc-btn-quiet" href="#" download>Download course site (ZIP)</a>
             <a id="cc-build-docs" class="cc-btn cc-btn-quiet" href="#" download>Download all pages (Word + HTML)</a>
           </div></div>
         <p class="cc-muted">Import the Canvas file into a new, empty Canvas course: everything arrives unpublished, as
           one module per section. Keep the instructor section unpublished.</p>
+        <p id="cc-build-open-hax-help" class="cc-muted" hidden>Open in HAX copies the finished student-facing site,
+          including its theme and included pictures, to browser.hax.cloud after you approve it there.
+          Instructor-only pages are excluded. This opens an editable copy; it does not publish a public website
+          or keep later changes in sync. You can also download the course site ZIP.</p>
         <div id="cc-build-list"></div>
         <button id="cc-build-discard" type="button" class="cc-btn cc-btn-quiet">Discard the built course</button>
       </article>
@@ -476,5 +482,6 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='slim-export.js') }}"></script>
+<script src="{{ url_for('static', filename='hax-handoff.js') }}"></script>
 <script src="{{ url_for('static', filename='consultant.js') }}"></script>
 {% endblock %}

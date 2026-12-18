@@ -1375,6 +1375,9 @@
     const blueprint = build && build.blueprint;
     $('cc-build-structure').hidden = !blueprint;
     $('cc-build-pages').hidden = !view.ready;
+    const finished = Boolean(view.ready && build && !view.steps.length);
+    $('cc-build-open-hax').hidden = !finished;
+    $('cc-build-open-hax-help').hidden = !finished;
     $('cc-build-propose').textContent = blueprint ? 'Propose a new structure' : 'Propose the week-by-week structure';
     const manual = view.manual || [];
     $('cc-build-manual').hidden = !manual.length;
@@ -1549,7 +1552,34 @@
     if (!window.confirm('Build the course now? Progress shows at the top of the page, where you can cancel; '
       + 'finished steps are kept.\n\n' + cost)) return;
     run('Building the course…', buildCourse,
-      'Course built. Preview it, review the pages below, then download it or import it into Canvas.');
+      'Course built. Review the pages below, then open it in HAX, download it or import it into Canvas.');
+  });
+  $('cc-build-open-hax').addEventListener('click', () => {
+    if (state.busy || !state.build || !state.build.ready || state.build.steps.length) return;
+    const button = $('cc-build-open-hax');
+    button.disabled = true;
+    run('Preparing your course… approve the import in the HAX tab when it opens.', async () => {
+      const result = await HaxHandoff.open({
+        zipUrl: base() + '/documents/export?format=hax',
+        title: $('cc-course-title').textContent,
+        generatorUrl: window.location.origin + '/mentor',
+      });
+      if (!result.ok) {
+        const errors = {
+          'popup-blocked': 'Allow popups for this app, then click Open in HAX again.',
+          'download-failed': 'Could not prepare the course ZIP. Check your connection and sign-in, then try again.',
+          'too-large': 'This ZIP exceeds HAX Browser’s 100 MiB handoff limit.',
+          'closed': 'The HAX tab was closed before the import finished.',
+          'declined': 'You declined the import in HAX. No course ZIP was transferred.',
+          'timeout': 'HAX did not finish the handoff in time. Keep both tabs open and try again.',
+          'unsupported-version': 'HAX Browser does not support this handoff version.',
+          'connection-lost': 'The connection to the HAX tab was lost. Try opening it again.',
+        };
+        throw new Error((errors[result.error] || 'HAX could not import the course site.')
+          + ' You can still use Download course site (ZIP).');
+      }
+    }, 'Your course copy is open in HAX. Continue in the HAX tab; changes there do not update this course.')
+      .finally(() => { button.disabled = false; });
   });
   // Publish to HAX Lite: the server checks the HAX Lite, keeps the approval details, and sends the
   // browser to HAX Lite to approve; HAX Lite returns to /mentor/hax-lite/callback to finish.

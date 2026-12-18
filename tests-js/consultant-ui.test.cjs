@@ -482,6 +482,7 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     // Share a read-only link (step 5); a visitor without the instructor's cookies can open it.
     await page.click('#tab-build');
     assert.equal(await page.locator('#cc-hax-lite-open').isVisible(), true, 'publishing is offered before a build too');
+    assert.equal(await page.locator('#cc-build-open-hax').isHidden(), true, 'Open in HAX requires a finished build');
     await page.click('#cc-share summary');
     await page.click('#cc-share-start');
     await page.locator('#cc-share-on').waitFor({ state: 'visible' });
@@ -516,10 +517,49 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     await page.click('#cc-build-save');
     await page.waitForFunction(() => document.querySelector('#cc-status').textContent.includes('Structure saved'));
     assert.equal(await page.inputValue('#cc-week-1'), 'Foundations of cells');
+    assert.equal(await page.locator('#cc-build-open-hax').isHidden(), true);
     await page.click('#cc-build-run');
     await page.locator('#cc-build-pages').waitFor({ state: 'visible', timeout: 60000 });
     assert.match(await page.textContent('#cc-progress-time'), /^Finished after/);
     assert.equal(await page.textContent('#cc-build-run'), 'Built');
+    assert.equal(await page.locator('#cc-build-open-hax').isVisible(), true);
+    // A cross-origin receiver exercises the real popup, authenticated ZIP fetch and Blob transfer.
+    // No external service or actual course data is used by this regression test.
+    await context.route('https://browser.hax.cloud/**', route => route.fulfill({
+      contentType: 'text/html',
+      body: `<script>
+        const msg = (type, fields = {}) => ({protocol: 'hax-handoff', version: 1, type, ...fields});
+        addEventListener('message', async event => {
+          if (event.source !== opener) return;
+          if (event.data.type === 'offer') {
+            window.offer = event.data;
+            opener.postMessage(msg('consent', {allowed: true}), event.origin);
+          } else if (event.data.type === 'payload') {
+            window.zipSize = event.data.data.size;
+            window.zipBytes = btoa(String.fromCharCode(...new Uint8Array(await event.data.data.arrayBuffer())));
+            opener.postMessage(msg('result', {ok: true, name: 'biology'}), event.origin);
+          }
+        });
+        opener.postMessage(msg('ready', {versions: [1]}), ${JSON.stringify(ORIGIN)});
+      </script>`,
+    }));
+    const [hax] = await Promise.all([context.waitForEvent('page'), page.click('#cc-build-open-hax')]);
+    await page.waitForFunction(() => document.querySelector('#cc-status').textContent.includes('Your course copy is open in HAX'));
+    assert.equal(await page.locator('#cc-build-open-hax').isEnabled(), true);
+    const handed = await hax.evaluate(() => ({ size: zipSize, offered: offer.size, zip: zipBytes }));
+    assert.equal(handed.size, handed.offered);
+    const imported = JSON.parse(execFileSync(PYTHON, ['-c', `
+import base64, io, json, sys, zipfile
+with zipfile.ZipFile(io.BytesIO(base64.b64decode(sys.stdin.read()))) as z:
+    site = json.loads(z.read("site.json"))
+    print(json.dumps({"titles": [i["title"] for i in site["items"]],
+                      "audiences": [i["metadata"]["audience"] for i in site["items"]],
+                      "pages_exist": all(i["location"] in z.namelist() for i in site["items"])}))
+`], { input: handed.zip, encoding: 'utf8' }));
+    assert.ok(imported.pages_exist);
+    assert.ok(imported.titles.length > 0);
+    assert.ok(imported.audiences.every(a => a !== 'instructor'));
+    await hax.close();
     await page.locator('.cc-build-page summary').first().click();
     await page.locator('.cc-build-page .cc-doc-frame').first().waitFor();
     assert.ok(await page.locator('.cc-build-page:has-text("Instructor only")').count() > 0);

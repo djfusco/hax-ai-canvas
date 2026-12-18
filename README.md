@@ -77,6 +77,14 @@ Design: [`docs/superpowers/specs/2026-11-09-course-consultant.md`](docs/superpow
    move items) before building; afterwards edit, revise or restore any page.
    Both previews, the ZIP downloads and the Canvas import file (one module per
    section, for a new course) all use the built course.
+   **Open in HAX** appears beside the downloads once every build step is complete.
+   It opens [HAX Browser](https://browser.hax.cloud/) in a new tab and, after the
+   person approves the import there, transfers the student-facing HAX ZIP directly
+   between tabs using `hax-handoff` v1. Instructor-only pages are excluded; the
+   selected theme and included pictures travel with the site. This creates an
+   editable copy, not a public deployment or a synchronized connection. Keep both
+   tabs open during the transfer and allow popups for Course Consultant. The
+   handoff limit is 100 MiB; downloading the ZIP remains available as a fallback.
    **Publish to HAX Lite** (step 5) copies the course site into the person's HAX Lite account
    as a new site, using HAX Lite's "connect and approve" flow: the person approves on their
    HAX Lite; Course Consultant's server exchanges the approval for a one-use pass, uploads the
