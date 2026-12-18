@@ -1,0 +1,92 @@
+/*
+ * DDD shared token subset for light-DOM, server-rendered public forms.
+ * Source: @haxtheweb/d-d-d 26.12.0, lib/DDDStyles.js (DDDVariables).
+ * https://cdn.jsdelivr.net/npm/@haxtheweb/d-d-d@26.12.0/lib/DDDStyles.js
+ * Copyright 2024 The Pennsylvania State University; Apache-2.0.
+ * https://www.apache.org/licenses/LICENSE-2.0
+ * Values and names follow the upstream tokens, not a parallel design system.
+ * PRAW reference: 846905d8acb9774b38905d8dadf4f1591ee2424d.
+ */
+:root {
+  color-scheme: light dark;
+  --ddd-theme-default-beaverBlue: #1e407c;
+  --ddd-theme-default-nittanyNavy: #001e44;
+  --ddd-theme-default-potentialMidnight: #000321;
+  --ddd-theme-default-coalyGray: #262626;
+  --ddd-theme-default-slateGray: #314d64;
+  --ddd-theme-default-slateLight: #ccdae6;
+  --ddd-theme-default-slateMaxLight: #eef3f7;
+  --ddd-theme-default-pughBlue: #96bee6;
+  --ddd-theme-default-limestoneGray: #a2aaad;
+  --ddd-theme-default-limestoneLight: #e4e5e7;
+  --ddd-theme-default-limestoneMaxLight: #f2f2f4;
+  --ddd-theme-default-white: #ffffff;
+  --ddd-theme-default-black: #000000;
+  --ddd-theme-default-background: #eff2f5;
+  --ddd-theme-default-link: #005fa9;
+  --ddd-theme-default-linkLight: #cce9ff;
+  --ddd-theme-default-error: #5f2120;
+  --ddd-theme-default-errorLight: #fdeded;
+  --ddd-theme-default-warning: #663c00;
+  --ddd-theme-default-warningLight: #fff4e5;
+  --ddd-theme-default-success: #1e4620;
+  --ddd-theme-default-successLight: #edf7ed;
+  --ddd-font-primary: "Roboto", "Franklin Gothic Medium", Tahoma, sans-serif;
+  --ddd-font-navigation: "Roboto Condensed", sans-serif;
+  --ddd-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "Courier New", monospace;
+  --ddd-font-weight-regular: 400;
+  --ddd-font-weight-medium: 500;
+  --ddd-font-weight-bold: 700;
+  --ddd-font-size-6xs: 12px;
+  --ddd-font-size-5xs: 14px;
+  --ddd-font-size-4xs: 16px;
+  --ddd-font-size-3xs: 18px;
+  --ddd-font-size-xxs: 20px;
+  --ddd-font-size-s: 24px;
+  --ddd-font-size-ms: 28px;
+  --ddd-font-size-m: 32px;
+  --ddd-font-size-l: 40px;
+  --ddd-ls-16-sm: 0.08px;
+  --ddd-ls-16-lg: 0.24px;
+  --ddd-ls-40-sm: 0.2px;
+  --ddd-lh-120: 120%;
+  --ddd-lh-150: 150%;
+  --ddd-spacing-0: 0px;
+  --ddd-spacing-1: 4px;
+  --ddd-spacing-2: 8px;
+  --ddd-spacing-3: 12px;
+  --ddd-spacing-4: 16px;
+  --ddd-spacing-5: 20px;
+  --ddd-spacing-6: 24px;
+  --ddd-spacing-7: 28px;
+  --ddd-spacing-8: 32px;
+  --ddd-spacing-10: 40px;
+  --ddd-spacing-12: 48px;
+  --ddd-spacing-16: 64px;
+  --ddd-radius-0: 0px;
+  --ddd-radius-xs: 4px;
+  --ddd-radius-sm: 8px;
+  --ddd-radius-md: 12px;
+  --ddd-radius-lg: 16px;
+  --ddd-radius-xl: 20px;
+  --ddd-radius-rounded: 100px;
+  --ddd-radius-circle: 100%;
+  --ddd-icon-4xs: 16px;
+  --ddd-icon-xxs: 24px;
+  --ddd-icon-sm: 40px;
+  --ddd-border-size-xs: 1px;
+  --ddd-border-size-sm: 2px;
+  --ddd-border-size-md: 3px;
+  --ddd-border-size-lg: 4px;
+  --ddd-content-width-sm: 640px;
+  --ddd-container-width-md: 1200px;
+  --ddd-measure-md: 65ch;
+  --ddd-boxShadow-sm: light-dark(rgba(0, 3, 33, 0.1), rgba(150, 190, 230, 0.08)) 0px 4px 8px 0px;
+  --ddd-boxShadow-lg: light-dark(rgba(0, 3, 33, 0.2), rgba(150, 190, 230, 0.12)) 0px 12px 24px 0px;
+  --ddd-focus-ring: 2px solid light-dark(var(--ddd-theme-default-link), var(--ddd-theme-default-linkLight));
+  --ddd-focus-offset: 2px;
+  --ddd-control-height-md: 48px;
+  --ddd-target-comfortable: 44px;
+  --ddd-duration-fast: 150ms;
+  --ddd-duration-reduced: 0.01ms;
+}

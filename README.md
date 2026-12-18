@@ -1,593 +1,411 @@
-# hax-ai-canvas
-## Local instructor workflow
-**Node.js 22+ and Python 3.10+ are required.** No global HAX installation,
-Canvas token, cloud storage, `.env` file or environment-variable setup is needed.
-The launcher checks Python, creates its own virtual environment, installs
-dependencies and includes the official pinned HAX CLI.
+# Course Consultant
 
-```bash
-npx hax-ai-canvas@latest
-```
+A cloud app that helps a faculty member improve their whole course, not just
+add AI to it. It reads an existing Canvas course, holds a structured
+pedagogical conversation with the instructor (purpose, outcomes, assessment,
+content, resources, engagement), and records proposed changes, each with its
+reasoning, for the instructor to decide on. AI is considered within every
+topic: AI-resilient assessment, AI-integrated learning, a course AI tutor, and
+AI tools for the instructor.
 
-**Unpublished source:** these changes reach the public `npx` command only after
-an npm release. Test this checkout now with `npm install`, then
-`node bin/index.js`. For isolated testing, add `--data-dir "/path/test-data"`.
-The app opens `http://127.0.0.1:5050/mentor`. Keep the terminal open; Ctrl+C
-stops the app and its managed HAX servers. First-run downloads require internet.
+Design: [`docs/superpowers/specs/2026-11-09-course-consultant.md`](docs/superpowers/specs/2026-11-09-course-consultant.md)
+· Phase 1 plan: [`docs/superpowers/plans/2026-11-09-consultant-phase-1.md`](docs/superpowers/plans/2026-11-09-consultant-phase-1.md)
 
-### From course idea to a real HAX site
-1. Create or resume a workspace. Multiple courses retain separate inputs,
-   conversations, drafts, assessments and approval history.
-2. Choose an AI provider, enter its key **in the browser**, fetch available
-   models, select one and choose **Use selected model**. OpenAI, Anthropic,
-   Gemini and institutional Nebula gateways are supported; gateways also need
-   their HTTPS URL entered in the UI. No provider environment variables.
-3. Import a Canvas `.imscc` export, or explicitly start a new course without
-   a file. Optionally add documents, public links and notes labelled reference,
-   instructor policy or student-facing source.
-4. Discuss learner context, learning goals, constraints and AI expectations.
-   Refine the brief, complete the interview and approve the direction.
-5. **Analyze & generate draft** assesses the existing instructional items,
-   generates proposed content, and assesses the resulting draft. New courses
-   have no fabricated original-course baseline.
-6. Inspect the actual HTML and instructor-only baseline/proposed reports.
-   Request revisions or edit pages. Edits invalidate the assessment; finish an
-   AI final review to refresh it, then **approve this exact draft**.
-7. **Build & open HAX site** scaffolds a real HAX runtime with the CLI, writes
-   approved pages and supported referenced assets, and starts a loopback server.
-   Open is enabled only after readiness checks. Start/restart/stop controls
-   reopen the same saved site later; rebuilds create a new version.
+## What an instructor does
+1. **Choose an AI model.** Course Consultant uses the instructor's own AI
+   account: connect OpenRouter in one click or paste an OpenRouter key (for
+   someone who was given one and has no OpenRouter account), or enter an
+   OpenAI, Anthropic or Gemini key. The service never pays for or resells AI.
+2. **Bring in the course**, one of four ways:
+   - **Upload a Canvas export.** The browser reads only the export's text and
+     structure. Videos and other media never leave the instructor's computer,
+     so multi-gigabyte exports become a few megabytes. One optional exception,
+     off by default: the instructor can tick "Include the pictures your pages
+     show", which sends the small images (PNG, JPEG, GIF, WebP; 1 MiB each,
+     6 MiB a course) that pages display, so the built site shows them.
+   - **Use the browser extension** (`extension/`, Chrome, Edge and Firefox)
+     to send the live course from Canvas using the instructor's existing
+     sign-in. No token and no admin approval needed.
+   - **Connect to Canvas** when the instructor's institution has registered
+     Course Consultant (OAuth developer key): sign in, choose a course.
+   - **Start from documents**: a syllabus, or a description of the course.
+3. **Review the course map**: how the grade is actually weighted, graded work
+   by week, rubric coverage, outcomes and which items address them, resources.
+4. **Consult.** The consultant opens with a snapshot, asks about students and
+   goals, then works through the topics in backward-design order (the
+   instructor can jump). It asks before advising, then offers two or three
+   options with trade-offs, citing the course itself and a named principle.
+   Returning instructors see where they left off.
+5. **Plan.** Accept, edit, defer or reject each proposed change. AI drafts the
+   Course Improvement Plan (vision, revised outcomes, student AI policy, open
+   questions) from the consultation and the accepted changes; the instructor
+   edits it and downloads it as Word or HTML.
+6. **Revised documents.** Generate a revised syllabus, assignments and
+   rubrics that carry out the accepted changes; preview, edit and approve
+   each, **ask for changes** in plain language, or **rewrite** from the latest
+   plan. Compare any revision with the original (before/after), restore
+   earlier versions (the plan and each document keep their last ten), revise
+   any page, or apply one instruction to many pages at once. A **course AI
+   tutor kit** (system prompt, guardrails, sample questions) can be generated
+   too. Download approved documents as Word + HTML (with the plan), or as a
+   **Canvas import file (.imscc)**: pages, assignments (points, due dates,
+   settings) and rubrics arrive as new, unpublished "(revised)" items in one
+   module, and nothing already in the course changes.
+7. **The course site.** The whole course in module order, using approved
+   revised versions in place of originals. In Build, expand **Other options**
+   for read-only previews: **Preview content here** checks content (including
+   instructor material); **Preview HAX appearance** checks the student-facing
+   theme without importing or editing. Neither is the Open in HAX action.
+8. **Build the course.** The AI turns the course, consultation, plan and revised
+   documents into a finished week-by-week course that follows standard
+   course-design practice (backward design, alignment, a steady weekly rhythm,
+   Quality Matters, TILT, UDL, balanced workload): a home page, Start here, a
+   course schedule, an overview and exact checklist (due dates, points, from
+   the course, never from the AI) for every week, and an instructor section
+   (guide, design decisions, weekly notes, "to do by hand in Canvas"). The
+   instructor section, answer keys and unpublished items appear only in the
+   instructor's own preview, the Canvas import file (unpublished) and the
+   documents ZIP; they are left out of the HAX site ZIP, Publish to HAX Lite,
+   the HAX-theme preview and the share link. The AI's weekly time estimate is
+   shown to the instructor only, until they confirm or correct it in the
+   structure. Two
+   options: **Essential** (structure, front pages, weekly overviews and notes;
+   course pages keep their content in a consistent layout) and **Full** (every
+   course page reorganised into purpose / what to do / how it's graded / using
+   AI / getting help, keeping the instructor's wording, with a "keeps N% of the
+   original wording" measure). Review the proposed structure (rename weeks,
+   move items) before building; afterwards edit, revise or restore any page.
+   Both previews, the ZIP downloads and the Canvas import file (one module per
+   section, for a new course) all use the built course.
+   **Open in HAX** is the main action at the top of Build, not buried in the page
+   list. It stays visible with readiness guidance and enables once every build
+   step is complete. After building, the screen brings it into view and collapses
+   the rebuild settings. **Other options** stays collapsed until needed and
+   explains previews, downloads, attribution, and advanced HAX Lite publishing.
+   **Open in HAX** opens [HAX Browser](https://browser.hax.cloud/) in a new tab and, after the
+   person approves the import there, transfers the student-facing HAX ZIP directly
+   between tabs using `hax-handoff` v1. Instructor-only pages are excluded; the
+   selected theme and included pictures travel with the site. This creates an
+   editable copy, not a public deployment or a synchronized connection. Keep both
+   tabs open during the transfer and allow popups for Course Consultant. The
+   importer limit is 50 MiB by default (the protocol ceiling is 100 MiB); downloading
+   the ZIP remains available as a fallback.
+   **Other options → Connect my HAX Lite server** is only for someone with a
+   separate HAX Lite server address and account—not browser.hax.cloud. It copies the course site into that account
+   as a new site, using HAX Lite's "connect and approve" flow: the person approves on their
+   HAX Lite; Course Consultant's server exchanges the approval for a one-use pass, uploads the
+   course-site ZIP and waits for the import. The pass is kept only for that request.
+9. **Accessibility check.** Automatic WCAG 2.1 checks of what students would
+   see (image descriptions, link text, headings, tables, frames, captions),
+   with **Fix with AI** for any page. It states what automatic checks cannot
+   judge.
+10. **Share a read-only link** with a colleague or instructional designer:
+   the plan and course site, no sign-in needed, revocable at any time
+   (90-day maximum).
 
-**Guided mode is not AI assessment:** it is an explicitly chosen no-AI
-walkthrough retaining originals or a design-brief outline, not generated
-curriculum or framework scores. Models cannot approve or publish their work.
+Before the quick AI version or bulk revisions, Course Consultant shows an
+estimate of the AI requests and tokens, and the cost when the provider
+publishes prices (OpenRouter).
 
-### Evidence and honest assessment limits
-The local AI reports use revised Bloom's Taxonomy, the
-[AI Assessment Scale 2.1](https://aiassessmentscale.com/), constructive
-alignment, TILT purpose/task/criteria and authentic-assessment design lenses.
-They include attributed references, quotes from supplied evidence, strengths,
-concerns, recommendations and limitations. Higher Bloom/AIAS levels are **not
-inherently better**. Six numeric dimensions are application-defined AI
-heuristics, not validated research instruments, misconduct probabilities,
-student grades or a composite readiness score.
+**Course design.** On the Plan step the AI drafts the design behind the course by
+Understanding by Design, as HAX's rules ask: big ideas, enduring understandings,
+essential questions, predictable misunderstandings, and which of the course's
+own graded work shows each understanding. The instructor edits it. A check with
+no AI follows HAX's design standards and names the result (Aligned, Partial,
+Activity-oriented, Coverage-bound): an understanding nothing assesses, no
+authentic task on a real problem, understanding judged by tests alone, a week
+that serves no understanding. The built course opens with the big ideas and
+questions, and each week says which understanding it serves
+(`python/course_design.py`).
 
-Every supplied item in the admitted scope is assessed, using at most 12,000
-visible-text characters per item plus bounded brief/material excerpts.
-Truncation is disclosed. Review limits remain 500 items / 16 MiB instructional
-JSON, 2 MiB per item, and 30 optional materials. Media and unextracted text are
-not semantically assessed. Provider/schema failures produce no counterfeit
-neutral scores. Analysis/review can make multiple paid provider requests.
-For documented direct Anthropic reasoning models, the app uses medium effort
-and adds 8,192 tokens of thinking headroom to each answer allowance, with an
-automatic ceiling of 16,384 output tokens per request in the mentor workflow
-(11,692 for a 3,500-token assessment). This is an upper limit, not a forced
-token spend; actual use is billed. It does not disable reasoning, retry
-incomplete responses automatically or enlarge budgets without a ceiling.
-Older/unknown models and institutional gateway request parameters are unchanged.
+**HAX-native pages.** Each week page opens with an essential question, lists its
+objectives as OER Schema learning objectives, and ends with up to four practice
+questions (multiple choice, true/false, self-check) written from that week's own
+pages. The AI returns the questions as data and the app writes the HAX markup
+from a closed, verified list of elements (`python/hax_elements.py`), so a page
+never contains an invented tag. A question is kept only when the passage it
+quotes is found in the course item it names; quiz items are never a source; the
+instructor is told how many questions to review. HAX outputs get the real
+elements; the plain preview, Word, the documents ZIP and the Canvas import file
+get the same content as ordinary HTML. Page addresses are readable
+(`week-1-cells`). Design and what was verified:
+[`docs/superpowers/specs/2026-11-16-hax-native-course.md`](docs/superpowers/specs/2026-11-16-hax-native-course.md).
 
-Item assessments and mentor interview/draft/final-review responses use native
-JSON-schema output for supported direct Anthropic
-(including Sonnet), OpenAI and Gemini model/API profiles. Institutional gateways
-and unknown models retain prompt-only JSON with an explicit report warning.
-The schema itself counts toward the request budget. Schema-conforming output
-still must pass local checks for score ranges, exact source quotes and complete
-coverage; it cannot bypass instructor approval. Validation failures identify the
-item/chunk position and failing rule rather than incorrectly claiming that the
-selected model cannot produce JSON. Raw model output and private quotes are
-never included in these error messages. Failed responses are not silently
-repaired, retried with another API, or replaced by default scores.
-Draft schemas distinguish exact existing item IDs from `course:` evidence-source
-IDs. Progress explicitly separates completed baseline assessment, generation,
-proposal validation, draft assessment and saving. A drafting failure is reported
-as such rather than mislabeled as an assessment/model-access failure.
+**Videos, review and the page check.** An embedded YouTube or Vimeo video becomes
+HAX's video player (other embedded frames are removed, as before). Each week
+brings back one practice question from the week before and one from three weeks
+before, and a closing Course review page samples every week: recalling an idea
+again after a gap is what makes it stick. A Page check (step 5, no AI) applies
+HAX's own page audits to what students will see: paragraphs and lists too dense
+to read, each week against the events of instruction ("Presentational" when
+students only read), and whether students can respond, see a goal and meet more
+than text (`python/page_audit.py`).
 
-### Large local files and final-site media
-Original archives may be up to **8 GiB**, subject to archive safety,
-instructional quotas and free disk. Browser selections copy to the local app
-in chunks of at most 8 MiB, **not to cloud storage**, with progress, cancel and
-saved-copy recovery. Keep the app running during preparation.
-For direct access without that local staging copy:
+**Quick AI version.** Instead of talking it through, the instructor can have
+the AI work through every consultation topic from the course evidence
+(assumptions marked) and propose changes. It decides nothing: the instructor
+accepts the changes they want (one by one, or all at once after reading
+them), and the AI then drafts the plan and writes revised documents as
+drafts for the instructor to approve.
 
-```bash
-npx hax-ai-canvas --course "/path/course.imscc"
-```
+**What it cannot do for you.** Course Consultant revises pages, assignments
+and documents that already exist. It cannot add an assignment, split or
+replace one, or change points, grade weights or due dates. Every proposed
+change records whether it needs that work; such changes are flagged on the
+proposal, in the plan ("To do by hand in Canvas"), on the build screen and in
+the built course's instructor section, so a revised syllabus is not mistaken
+for a Canvas course that already matches it.
 
-The original remains untouched. Supported media/documents are validated and
-streamed separately from AI text. Final HAX sites include supported assets
-referenced by approved pages; unsafe/missing/external resources are reported,
-not reconstructed. Active Office/PDF content, opaque PDF object streams,
-scripts and executable attachments are conservatively excluded.
-Prepared `.haxcourse` imports cannot recover previously excluded media.
-The secondary static preview/download has a 64 MiB local asset budget and
-discloses omissions, avoiding mandatory recompression of multi-gigabyte videos.
-The primary HAX site retains supported referenced media.
+**If Quick AI loses its connection.** A failed browser response does not prove
+the server failed to save the turn. Quick AI makes one read-only state check
+and continues only when the saved turn count advanced and that topic is complete.
+It never automatically resends the failed AI step. Otherwise it stops with
+saved-progress guidance; wait if the server is still working, then run Quick AI
+again on the same course. Completed topics are skipped; do not reimport or delete
+the course to recover. Server-authored consultation failures include a safe
+reference matching a `Consultation failed reference=...` deployment log entry.
+A JSON 502 can describe a provider or response-validation error; an HTML 502
+can come from a gateway. `ERR_NETWORK_CHANGED` is a browser connection failure,
+not evidence of a particular provider failure or timeout.
 
-A HAX course site is not a recreated Canvas LMS: grading, submissions, LTI
-and executable quizzes are not restored. HAX editor changes are separate from
-mentor snapshots. The site is served locally; themes may request external
-fonts. Its separate loopback editor is not an email-account/OS security boundary.
+The **Plan and documents** stage also resumes from saved checkpoints. It keeps
+existing plans, designs and drafts (including instructor edits and approvals),
+and writes only missing document targets. A lost generation response is checked
+with one read-only GET; the browser never automatically repeats that write.
+Use **Plan → Continue plan and documents** after the connection is stable and any
+server work has finished. Explicit per-item redraft controls are still available
+when replacing saved work is intentional.
 
-### Local data and optional email accounts
-All course work, conversations, assessments, provider keys and sites stay in
-`~/.canvas-course-builder/mentor_data/`; generated sites are under
-`sites/<workspace>/<build>/`. Keys and upstream auth sessions are encrypted
-locally. Updates preserve user data.
-By default the existing signed browser-local identity resumes your work;
-clearing its cookie can lose access to that identity. Optional email setup is
-collapsed in the UI and never required to start. Enter the existing **public
-Neon Auth Base URL** there; an administrator must enable email OTP and trust
-the exact `http://127.0.0.1:5050` origin in Neon.
-Neon handles authentication/account data only, not course storage. The same
-verified account resumes multiple courses on this computer, not synchronized
-courses on other devices. Selected course excerpts still go to the AI provider.
+**Deleting data.** "Delete this course" removes a course and everything made
+from it; "Delete all my courses and saved AI keys" removes everything stored
+for the person. An account can hold up to 25 courses. Replacing a course
+keeps the consultation and the plan and clears the revised documents and the
+built course (they were written for the old course's pages). Automatic
+deletion of inactive courses is not built yet (see `docs/todo.md`).
 
-### Verification and dependency maintenance
-Run `python3 -m unittest discover -s tests -v`, `npm run test:upload` and
-`npm run build:hosted`. Actual-browser checks are in
-`tests/browser_local_mentor.py` and `tests/browser_local_end_to_end.py`;
-`scripts/verify_local_hax.py` exercises the real CLI/runtime.
-Synthetic provider fixtures exercise real SDK request shapes without paid
-calls; they do not establish live-model quality or real-course throughput.
-The pinned upstream HAX dependencies retain npm advisories. The source
-checkout patches compatible YAML resolution through an override, but npm
-ignores dependency-level overrides in consumer installs; do not assume a public
-`npx` install inherits that fix or that `npm audit` is clean.
+## Privacy
+- Grades, submissions, student discussion replies and class lists are never
+  imported, by either intake path.
+- Before anything is stored or sent to an AI provider, likely student
+  information is removed: student IDs, links to user profiles, names in class
+  contexts ("Thanks to Jane", "Priya's post"), and emails and phone numbers.
+  Emails and phone numbers are kept in the syllabus and on contact and
+  support pages (titles such as "Contact your instructor", "Getting help",
+  "Welcome"), where they belong to staff and offices. Titles, question banks,
+  rubric ratings and outcome descriptions are covered too; file names are
+  not. The instructor sees what was removed. This is a safeguard, not a
+  guarantee.
+- Pictures are only stored when the instructor ticks the box at upload. They
+  are kept with the course, never sent to an AI provider, not checked for
+  student information (the upload step says so), served only to the
+  instructor, in the HAX site they download or publish, and through a share
+  link they create, and deleted when the course is replaced or deleted. A
+  picture or file that was not included appears in the built course as a
+  short note ("Image not included: …") instead of a broken image or dead link.
+- Uploaded export packages are processed in a temporary directory and never
+  kept. Course models, conversations and proposals are stored per user.
+- The extension's permissions and exact data use are in
+  [`extension/PRIVACY.md`](extension/PRIVACY.md).
 
-## Hosted and legacy documentation
-The sections below preserve optional hosted setup and the earlier direct
-converter. They are not prerequisites for the local workflow above.
-
-## Vercel-hosted Faculty Mentor beta
-
-The source checkout includes private browser-to-Blob multipart uploads,
-PostgreSQL persistence, durable Vercel Workflows and isolated Sandbox preparation.
-Instructors can upload an IMSCC archive of up to **8 GiB** without installing
-Python or copying it to Google Drive. Keep the upload tab open until transfer
-completes; preparation then continues independently. Large files never pass
-through ordinary Flask/Function request bodies.
-
-**Raw retention:** a successful job saves the compact prepared result, downloads
-it again to verify its hash/importability, attaches it to the exact workspace
-revision, and only then deletes the raw upload. Failed deletion and Sandbox
-destruction are tracked for retry. Abandoned uploads expire after 24 hours;
-the 15-minute cleanup cron reconciles them and late uploads while their one-hour
-authorization remains valid. This is logical object deletion, not a promise of
-immediate physical erasure of provider caches/backups. Prepared content,
-conversations and approved artifacts remain stored.
-
-This is an **invitation-gated beta with verified email accounts**, not institutional
-SSO. Enter an emailed sign-in code to resume your own workspaces and encrypted
-provider settings across devices. A typed email alone does not grant access.
-Sessions are validated server-side against Neon Auth using same-origin
-Secure/HttpOnly/SameSite cookies, not browser storage.
-Provider keys are encrypted server-side and scoped to the verified user ID.
-Obtain institutional review before
-using regulated/student records. Separate staging/production projects, stores,
-databases and secrets.
-
-### Accounts and model choice
-
-The mentor page follows six numbered steps: workspace, AI setup, content,
-discussion, draft review, and download. A next-step card links to the relevant
-control and explains missing prerequisites. It never grants approval itself.
-AI setup is expanded, with no silently selected Guided mode: choose a provider
-and save its model, or explicitly choose the no-AI walkthrough.
-
-When no content is attached, upload a course/add supporting sources or explicitly
-choose to design a new course without a file. That UI choice does not delete
-any stored source. Optional inputs and processing/revision details are grouped
-separately. Polling preserves unsaved edits and conversation reading position,
-and running-job status clears when the job completes.
-
-
-Hosted mode now defaults to verified email accounts through Neon managed Better
-Auth. In your Neon project/branch's **Auth / Better Auth** settings, enable email
-sign-in and Email OTP, configure a dedicated production SMTP sender, and add the
-exact production origin to trusted domains. Copy the **Auth Base URL** into
-`NEON_AUTH_BASE_URL`; the Neon integration may already supply it in Vercel.
-SMTP credentials belong in Neon's sender settings, not this app. Google OAuth
-is not enabled in this release.
-
-Save a provider key to fetch its model catalog, choose a model, then select
-**Use selected model**. Catalogs are encrypted with the credential record,
-isolated by user/key version and refreshable. Selection does not extend key
-retention. No course content or generation request is sent during discovery.
-Mentoring requires an explicit selected model; it does not silently choose a
-hard-coded default. Existing explicit model overrides remain supported.
-
-OpenAI, Anthropic and Gemini use their model-list APIs. Known non-text models
-are excluded; listing is not proof of inference permission, funding or request
-compatibility. Nebula gateways may not expose a catalog: the UI explains the
-limitation and permits a manual deployment/model ID. The key is never sent to
-a different upstream host. Queued jobs retain their selected provider/model;
-replacing or forgetting a key invalidates its catalog and fences queued work
-against silently using the replacement.
-
-On first email sign-in, optionally select **Claim this browser's old beta work**.
-The server requires the old signed browser identity as well as verified email.
-Ownership moves transactionally while stored file paths stay unchanged.
-Running jobs/uploads and ambiguous account merges are refused. Another account
-cannot claim the same legacy identity. Retire old browser-only deployments
-when migrating; do not keep them available against the production database.
-
-`HAX_AUTH_MODE=browser-beta` is an explicit compatibility/rollback option for
-the old browser-only beta, not real user accounts. The default is `neon`.
-
-### Private student-view preview
-
-After approving the exact draft and building its content, select **Preview
-student view (opens in a new tab)**. Newly built packages include a responsive
-course overview, course navigation, styled approved pages and previous/next
-links. A persistent **Private student-view preview — not published** banner
-distinguishes the preview from a public course. This is a static presentation,
-not an installed HAX runtime, a HAX theme preview, or the HAX editor.
-
-The preview uses only approved draft items, not chats, model rationale or raw
-reference/policy context. Retained images and supported media stay local to the
-package; linked documents download rather than run inside the page. Missing
-and external media are not silently restored or fetched. Every hosted page and
-asset request remains owner-authorized. There are no preview scripts, remote
-fonts or external stylesheets; only the server-generated stylesheet is allowed
-by its content-security hash.
-
-The downloaded ZIP also opens as a static course through `index.html`.
-Already-built packages are immutable: **build the approved content again** to
-get this layout for an older workspace. This does not publish anything or alter
-the approved draft; `site.json` still references the content fragments.
-
-### Administrator setup
-
-1. Use a **Vercel Pro project** (the 15-minute cron is not a Hobby schedule),
-   Node.js 22+ and Python 3.12. Import this Git repository at its root. Keep the
-   Flask framework and checked-in `vercel.json` / `pyproject.toml` entrypoints:
-   both Python mentor/Workflow and Node Blob callback endpoints are required.
-2. Connect a **private Vercel Blob store** and managed **PostgreSQL**, for example
-   through the Vercel Marketplace. Use the provider's TLS-capable connection URL,
-   preferably pooled. Tables initialize idempotently on first access. Local
-   SQLite workspaces/provider keys are not automatically migrated.
-3. Enable Workflow/Sandbox access for the project/team; review availability,
-   quotas and billing, and set spend alerts. Runtime OIDC provides SDK project
-   authentication. No personal Vercel token belongs in the browser or guest.
-   An actual deployed job must verify this account-specific setup.
-4. Set every variable below in Vercel's environment settings. `HAX_APP_ORIGIN`
-   must be the exact stable HTTPS origin **without a trailing slash**. Update
-   it when assigning a different domain; previews need matching configuration.
-
-| Variable | Purpose |
+## How it is built
+| Part | Where |
 |---|---|
-| `DATABASE_URL` | Private PostgreSQL connection URL |
-| `BLOB_READ_WRITE_TOKEN` | Server-only token for the private store |
-| `HAX_APP_ORIGIN` | Canonical HTTPS origin |
-| `HAX_SESSION_SECRET` | Signed browser identities |
-| `HAX_UPLOAD_SIGNING_SECRET` | Scoped upload authorization |
-| `HAX_INTERNAL_SECRET` | Node-to-Python completion authentication |
-| `HAX_BETA_ACCESS_CODE` | Private beta invitation code |
-| `HAX_MENTOR_ENCRYPTION_KEY` | Fernet key; preserve to decrypt saved keys |
-| `CRON_SECRET` | Vercel cron bearer authentication |
-| `NEON_AUTH_BASE_URL` | Neon branch Auth Base URL, ending in `/database/auth` |
-| `HAX_AUTH_MODE` | `neon` (default): require verified email accounts |
+| Course model (one format for every intake path) | `python/course_model.py` |
+| Slim export import (rubrics, weights, outcomes, module rules, settings) | `python/slim_import.py`, `python/imscc_import.py` |
+| Browser export slimming (no dependencies; ZIP64; never reads media) | `python/app/static/slim-export.js` |
+| Browser extension and its import | `extension/`, `python/canvas_api_import.py` |
+| Student-information stripping | `python/privacy_strip.py` |
+| Course map and AI outcome alignment | `python/course_map.py` |
+| Consultation engine | `python/consultation.py` |
+| Improvement plan (decisions, AI draft, Word/HTML) | `python/improvement_plan.py` |
+| Revised documents (syllabus, assignment, rubric; exports) | `python/revised_documents.py` |
+| Institutional Canvas connection (OAuth2, server-side reader) | `python/canvas_oauth.py`, `python/canvas_collect.py` |
+| Whole-course site (preview, download) | `python/course_site.py` |
+| Building the finished course | `python/course_build.py` |
+| Model suggestions | `python/model_advice.py` |
+| Canvas import package (.imscc) | `python/canvas_package.py` |
+| Publish to HAX Lite | `python/hax_lite_publish.py` |
+| HAX elements a page may use, and their plain form | `python/hax_elements.py` |
+| Course design (Understanding by Design) and its check | `python/course_design.py` |
+| Included pictures, and notes for what cannot be shown | `python/course_files.py` |
+| Page check (HAX's chunking, instructional-events and UDL audits) | `python/page_audit.py` |
+| Accessibility checks | `python/accessibility.py` |
+| AI cost estimate | `python/cost_estimate.py` |
+| Real-course evaluation (whole pipeline, real model) and a browser check of the built site | `scripts/evaluate_consultant.py`, `scripts/slim_export.cjs`, `scripts/check_site.cjs`, `python/quality_checks.py` |
+| HAX-theme preview and static HAX site files | `python/hax_preview.py` |
+| AI providers (OpenAI, Anthropic, Gemini, OpenRouter, gateways) | `python/ai_client.py`, `python/model_capabilities.py`, `python/provider_models.py` |
+| Web app and API | `python/app/mentor_routes.py`, `python/app/templates/consultant.html`, `python/app/static/consultant.js` |
+| Storage (Postgres in the cloud, SQLite in development) | `python/mentor_store.py`, `python/hosted_data.py` |
 
-Session/upload/internal/invitation/cron secrets must be **different**, random
-values of at least 32 printable characters. Optionally set `HAX_ALLOWED_AI_HOSTS`
-for administrator-reviewed institutional gateways.
+Every AI response is validated before it is used: known topics, statuses and
+course IDs only, length limits, and proposals stored as *proposed* only. Models
+never accept their own proposals, and AI-written documents are drafts until
+the instructor approves them. Prompts are fitted to each model's limits from
+its catalog. Long texts are shortened for a prompt: the consultation and the
+syllabus revision tell the model how much was left out; other steps use the
+first 12,000-20,000 characters of a page (see `docs/todo.md`). AI-written
+and imported HTML is sanitized, including markup hidden in comments and CDATA
+sections. All AI attempts for one step share one time budget, so a retry
+cannot outlive the hosting platform's request limit.
 
-An optional administrator helper generates secrets/a Fernet key, prompts for
-storage credentials with hidden input, asks for the Neon Auth Base URL, and creates `.env.local` with owner-only
-permissions. It never prints values or overwrites an existing file. Install root
-`requirements.txt` first, then run:
+### API (all under `/mentor/api/workspaces/<id>`)
+| Route | Purpose |
+|---|---|
+| `POST /intake/export` | Slim package (multipart `package`) |
+| `POST /intake/extension` | Extension bundle (multipart `bundle`) |
+| `POST /intake/documents` | Documents and/or a description |
+| `GET /course-map`, `POST /course-map/align` | Course map; AI outcome alignment |
+| `GET /consult`, `POST /consult`, `POST /consult/settings` | Consultation state, a turn (`mode: opening` or `message`), topic/advice style |
+| `POST /consult/proposals/<id>` | Instructor decision on a proposal (accept, reject, defer, reopen; optional edits) |
+| `GET/PUT /plan`, `POST /plan/draft`, `GET /plan/export?format=docx\|html` | Improvement plan |
+| `GET /documents`, `POST /documents/generate`, `PUT/DELETE /documents/<id>` | Revised documents |
+| `GET /documents/<id>/export?format=docx\|html`, `GET /documents/export?format=zip\|hax\|imscc` | Downloads (approved only for packages) |
+| `GET /documents/<id>/compare`, `POST /documents/<id>/restore`, `POST /plan/restore` | Before/after and version history |
+| `GET /accessibility` | Accessibility report |
+| `GET /page-check` | HAX's page audits on what students will see |
+| `GET /estimate?action=quick\|turn\|plan\|document\|bulk&count=n&provider=p` | AI use and cost estimate |
+| `GET/POST/DELETE /share` → `/mentor/shared/<signed>/` | Read-only share link |
+| `POST /hax-lite/start` → HAX Lite approval → `/mentor/hax-lite/callback` → `POST /mentor/api/hax-lite/finish` | Publish to HAX Lite (see `HAX_LITE_PUBLISH_CONTRACT.md` in haxiam-orchestrator) |
+| `GET /build`, `POST /build/blueprint` (`mode: essential\|full`), `PUT /build/blueprint` | Build the course: state, propose the structure, edit it |
+| `POST /build/step` (`step: front\|week-N\|week-N-items-K`), `DELETE /build` | Build one step; discard the built course |
+| `PUT /build/pages/<id>`, `POST /build/pages/<id>/revise\|restore` | Edit, revise or restore a built page |
+| `POST /intake/canvas` | Import a course through the institutional Canvas connection |
+| `POST /consult` with `mode: auto` / `advance` | Quick AI version advisor turn / move on to the next topic |
+| `POST /consult/proposals/accept-all` | The instructor accepts every undecided proposal |
+| `POST /documents/approve-all` | The instructor approves every draft document |
+| `GET/PUT /design`, `POST /design/draft` | Course design, its check against the design standards, and an AI draft |
+| `DELETE /mentor/api/workspaces/<id>`, `DELETE /mentor/api/account` (`{"confirm": "DELETE"}`) | Delete a course; delete everything stored for the person |
+| `POST /documents/<id>/revise` | Revise a document from an instruction |
+| `GET /site/...` | Private preview of the whole course site |
+| `POST /hax-preview` → `/mentor/hax/<signed>/` | HAX-theme preview (signed two-hour link, sandboxed origin) |
+
+The HAX-theme preview loads HAX's web components from `HAX_CDN_URL`
+(default `https://cdn.hax.cloud/cdn/`). Third-party scripts run under a
+Content-Security-Policy `sandbox` without same-origin, so they cannot see or
+use the instructor's session.
+
+Institutional Canvas connection (under `/mentor/api/canvas`): `institutions`,
+`connect`, `exchange`, `courses`, `disconnect`. Configure participating
+institutions with `HAX_CANVAS_INSTITUTIONS` (JSON; see `python/canvas_oauth.py`)
+and one client-secret environment variable per institution. The redirect URI
+to register in Canvas is `https://<your-origin>/mentor/canvas/callback`.
+
+## Development
+Python 3.12 and Node 22.
 
 ```bash
-python3 scripts/configure_hosted.py
-python3 scripts/check_hosted.py
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt -r requirements-test.txt
+HAX_NO_BROWSER=1 python3 python/app/app.py     # http://127.0.0.1:5050/mentor
 ```
 
-Transfer variables securely into Vercel settings. Do not commit the file, source
-it as a shell script, or paste it into chat. Retrieve/share the generated
-`HAX_BETA_ACCESS_CODE` privately. `.env.example` contains names only.
-The preflight is offline by default. After configuring your own services,
-explicitly running `python3 scripts/check_hosted.py --live` initializes tables
-and PUT/GET/DELETEs a tiny private probe. It neither provisions paid services nor
-verifies queue delivery or Sandbox execution.
+Development mode stores data in SQLite under `python/mentor_data/`. Load
+`extension/` unpacked in Chrome to try the extension against it.
 
-The helper now asks for four inputs: pooled `DATABASE_URL` from Neon connection
-details, the stable production origin, `BLOB_READ_WRITE_TOKEN` from the private
-Blob store, and `NEON_AUTH_BASE_URL` from Neon Auth configuration. It generates
-the other secrets. If you already generated a private file, add the Auth URL
-without regenerating your encryption/signing secrets.
-
-Build/verification commands from the repository root:
-
+### Tests
 ```bash
+python3 -m unittest discover -s tests          # Python
 npm ci
-npm run test:upload
-npm run build:hosted
-python3 -m pip install -r requirements-test.txt
-python3 -m unittest discover -s tests -v
+npm run precheck                              # pinned contracts + Node + Python
+npm run test:fuzz                             # reproducible contract/ZIP/message properties
 ```
+Set `CC_TEST_POSTGRES_DSN` to a disposable PostgreSQL database to also run
+the storage tests against real Postgres. Optional browser tests use Playwright's Chromium
+and a scripted fake AI provider; no test makes paid AI calls. The live HAX test is
+disabled unless explicitly enabled and sends only its synthetic fixture, never a
+saved workspace. Install the pinned `requirements.txt`:
+newer Anthropic SDKs than `anthropic==0.86.0` break the client.
 
-Vercel runs the bundle build automatically. Missing hosted configuration returns
-`HOSTED_SETUP_REQUIRED`, never shared local state. Legacy configuration,
-filesystem-launch and direct-converter routes are not exposed.
-
-### Deployed smoke test (required before inviting users)
-
-- Visit `/healthz`, then `/mentor`; enter the invite code and create a workspace.
-  Verify the emailed code. The same account in another browser must resume its
-  work; a different verified account must not see it. Test logout/expiry too.
-- Upload a small synthetic IMSCC. Check multipart progress/cancellation, durable
-  preparation after navigation/reload, and retained inventory/exclusion warnings.
-- Verify the raw `raw/...` object is removed only after prepared content is
-  persisted/attached; confirm Sandbox destruction and scheduled cleanup.
-  Repeat with a canceled upload and a failed preparation.
-- Complete both conversations/approvals in **Guided mode**, build and download
-  the approved static content ZIP. A second browser must not access its artifact
-  or preview. Only then test a bounded real provider request, understanding its
-  cost and course-text transmission.
-- Finally test a representative multi-gigabyte archive and review resource
-  limits, logs and billing. The 8 GiB cap is an application ceiling, not a
-  guarantee every archive fits processing limits.
-
-Deployment Protection must permit the Blob webhook and server-to-server callback
-to reach their routes. Protected previews may block them before application
-authentication runs. Test a suitably configured deployment, or the stable
-production URL behind the application's invite gate. Unit tests do not establish
-live deployment success.
-
-The beta produces **reviewable static HAX-compatible content**, not an installed
-HAX CMS runtime or automatic public publication. Hosted Canvas API acquisition
-is disabled: upload an export or start from scratch. Institutional SSO/Google
-OAuth, comprehensive retention administration, accessibility/security review
-and provider restore/deletion testing remain production follow-ups. No cloud
-resources or deployments are created by installing this source.
-
-## Faculty Mentor workspace — local implementation milestone
-
-Launch `python3 python/app/app.py` from this checkout and open
-`http://127.0.0.1:5050/mentor` (or choose **Faculty Mentor** in navigation).
-Install updated dependencies with `python3 -m pip install -r python/requirements.txt`
-if your interpreter does not have them. These changes are not automatically
-available through the public npm package until a release is published.
-
-The mentoring workspace is separate from the legacy direct converter:
-
-1. Create a named workspace, starting from scratch, importing `.imscc` /
-   prepared `.haxcourse` content, or acquiring a course with the existing local
-   Canvas API configuration. Acquisition alone does not run analysis. Canvas
-   API credentials remain local configuration in this milestone; per-account
-   hosted Canvas authorization is a production prerequisite.
-2. Add supplementary TXT, Markdown, CSV, HTML, PDF, DOCX or PPTX documents,
-   public URLs, or teaching notes. Label them reference, policy, or
-   student-facing source. They inform the conversation; files are not
-   automatically added to the student website.
-3. Review the inventory and limitations. Discuss audience, goals, constraints,
-   current difficulties, what must not change, and appropriate AI involvement.
-4. Refine the editable design brief and complete an interview for that input
-   revision. Explicitly **approve direction**, then request draft generation.
-5. Inspect actual proposed HTML and reasons/source references. Originals not
-   revised by the model are retained and are not claimed as AI-reviewed.
-6. Discuss the draft in the final-review conversation; revise through chat or
-   edit individual snapshot items. Every changed draft requires a fresh review
-   and explicit approval of its current version.
-7. **Approve this exact draft**, then **build approved content**. Download the
-   course content ZIP or view its protected static preview.
-
-The local launcher now adds the real HAX runtime build/serve flow described
-above. Hosted builds remain static content packages. The older direct converter
-is a separate tool and does not enforce the mentor approval gates.
-
-Select a configured AI provider for actual conversational mentoring and draft
-proposals. **Guided mode** is an offline walkthrough: it inventories inputs and
-retains original content/design-brief text; it does not pretend to provide
-LLM analysis, recommendations, baseline readiness scores or a generated full
-curriculum. Local AI mode now assesses every item in the admitted review scope
-using bounded excerpts, with separate baseline/proposed reports. It is not
-unbounded full-course retrieval/indexing. Split large text courses (maximum 500 items,
-16 MiB instructional JSON per workspace; context excerpts are further bounded).
-
-Workspaces, conversation history, source provenance, approval revisions and
-job outcomes persist in `python/mentor_data/` when using the source checkout,
-or `~/.canvas-course-builder/mentor_data/` for an installed package. Running
-jobs use local threads in this milestone. A stopped/restarted process cannot
-resume an active request: use **Cancel / recover interrupted job** to reject
-late results and retry. Cancellation cannot undo a provider request already
-sent or its associated cost.
-
-### Large IMSCC exports: prepare locally instead of uploading bulk media
-
-A 2 GB export should not be sent through the ordinary web upload endpoint.
-Run the local preparation tool against the original archive:
-
+Replay property failures with `HAX_FUZZ_SEED`, `HAX_FUZZ_PATH`, and optionally
+`HAX_FUZZ_RUNS` (the default seed is fixed). For browser UI/accessibility checks,
+make Playwright and its Chromium available, set `AXE_CORE_PATH` to a local
+axe-core 4.11 script, then run `node --test tests-js/consultant-ui.test.cjs`.
+The audit covers light/dark intake, dialogs, build/settings, and phone layouts.
+The separate live receiver test is:
 ```bash
-python3 python/prepare_course.py "/path/course.imscc" --output "/path/course.haxcourse"
+HAX_TEST_LIVE=1 node --test tests-js/hax-live.test.cjs
 ```
+`HAX_TEST_BROWSER` may point to an existing Chromium executable for that live
+test. It checks actual HAX consent, import, image preservation, desktop/phone
+viewing, mobile editing, and refusal. It uses an isolated browser profile and
+does not publish anything.
 
-After distribution, the npm launcher also supports:
+### HAX Kit contracts
+Course Consultant is a **hosted Kit supplier**, not a file pack or the HAX editor.
+`/.well-known/kit-supplier.json` is public, cookie-free JSON with CORS enabled.
+Its three verified theme variants enter through `/mentor?theme=<offered-theme>`; only an
+allowlisted choice is applied, once, and entry never automatically exports a
+course. `buildsInBrowser` is false: the app's server and selected AI provider
+process course content. The generator is free; the chosen AI provider may charge.
+Learn Two, Twenty Six and Clean One passed real receiver and phone-edit checks.
+Clean Two is not offered: the deployed editor left only 224px of content width
+at a 360px viewport. Existing saved Clean Two selections fall back to Learn Two;
+course content is unchanged. Reintroducing that theme requires a review branch
+that adds it to the live acceptance suite and verifies the upstream fix first.
 
+Before a ZIP is offered, a bounded reader checks its actual inventory, expanded
+bytes and integrity, then runs HAX's unmodified official site checker. Errors
+stop the offer; warnings are shown. The pinned checker and Kit schemas include
+their licenses and SHA-256 provenance under `python/app/static/vendor/`.
+`python3 scripts/hax-contracts.py --check` verifies local bytes;
+`--upstream-check` verifies pinned upstream bytes; `--target-check` detects drift
+against the deployed browser.hax.cloud checker without executing remote code.
+Updating a pin requires review, not silently copying new acceptance rules.
+
+Exports use stable site names and per-page `metadata.files` so retained images
+and public design assets survive real HAX imports. Unused/instructor-only assets
+are excluded. Static downloads include an offline reading view and direct-route
+fallbacks. Unit manifests in `files/ubd/` follow PRAW's manifest contract but remain
+explicit **drafts** where the original course lacks assessment, validity, GRASPS
+or WHERETO decisions; no missing instructional decisions are fabricated or marked
+as passing.
+
+Attribution and licensing are explicit owner-scoped settings. No CC license is
+assumed, a license choice requires an author and permission confirmation, and
+replacing the source course clears that confirmation. Attribution is retained
+both visibly and as a declared asset, because the current Workbench importer
+initializes site-wide author/license settings independently. Review those
+Workbench settings before publishing. A private copy is not automatic public
+remix permission; no source lineage is invented.
+
+The public app uses DDD tokens, upstream fonts and the shared DDD indicator,
+accessible in-app confirmations, keyboard navigation, dark mode and reduced
+motion. HAXcms admin/editor-only rules do not require this standalone generator
+to imitate the Workbench. Certification/signing and trust-list approval remain
+external processes; this app does not claim “HAX approved” or certified status.
+
+### Browser extension release
 ```bash
-hax-ai-canvas --prepare "/path/course.imscc" --output "/path/course.haxcourse"
+npm run build:extension -- --origin https://your-course-consultant-site                    # Chrome, Edge
+npm run build:extension -- --origin https://your-course-consultant-site --browser firefox  # Firefox
 ```
+See [`extension/README.md`](extension/README.md).
 
-The tool inspects ZIP metadata and reads selected instructional HTML/XML and
-optional small documents. It does **not open or inflate excluded bulk media**.
-It records exclusions and missing references, leaves the original untouched
-and refuses to overwrite an existing output. Import the resulting `.haxcourse`
-on the mentor page. This is a **review package, not a course backup**: omitted
-videos/images are neither analyzed nor reconstructed.
+## Deployment
+Vercel (one Python function) with Neon Postgres and Neon Auth email sign-in.
+Step-by-step setup, environment variables, **your own email sender (SMTP)**
+and the post-deployment smoke test: [`docs/deployment.md`](docs/deployment.md).
+Outstanding set-up, testing and clean-up tasks: [`docs/todo.md`](docs/todo.md).
 
-Preparation limits are intentionally distinct from web import limits:
-8 GiB original archive, 32 GiB declared expansion, 50,000 original entries,
-64 MiB retained source budget, 10 MiB per XML/instructional entry, optional
-documents up to 4 MiB each, and 10,000 retained normalizer entries.
-The final package is limited to 64 MiB compressed / 128 MiB expanded.
-Use `--no-documents` for instructional HTML/XML only. Text-heavy courses over
-these limits should be split rather than silently truncated.
-
-The test suite includes a sparse ZIP containing a 2 GiB media entry and asserts
-that entry is never opened while a compact package is produced.
-
-### Credentials, browser identity and privacy
-
-The new mentor does not use shared `.env` provider keys. It uses explicit
-per-browser provider credentials, encrypted in a local vault. The browser holds
-only a signed opaque HttpOnly/SameSite identity cookie and a CSRF token; raw
-provider keys are never placed in localStorage, sessionStorage, URLs or chat.
-Opt in to 30-day retention, or use the default 12-hour expiry, and use
-**Forget selected provider key** to delete it. This is this-browser continuity,
-not an email account, SSO or cross-device account. Clearing the identity cookie
-loses access to that browser's workspaces.
-
-Local encryption keys are owner-readable files within the private data directory.
-They protect against accidental plaintext disclosure, not a compromised computer
-or administrator. Back up/secure that directory appropriately; losing keys
-requires re-entering provider credentials. Known saved keys are redacted at
-workspace text ingress, but do not paste secrets into files or conversations.
-Previously exposed credentials should be rotated; existing `.env` values are
-not automatically migrated.
-
-Direct provider endpoints are pinned and inherited SDK auth/custom headers are
-removed for mentoring calls. Nebula endpoints must use HTTPS on Azure APIM or
-an administrator-listed `HAX_ALLOWED_AI_HOSTS` hostname. Custom gateways should
-be reviewed before adding them to that administrator list.
-
-Supplemental files are limited to 10 MiB and extracted text to 60,000 characters,
-with explicit coverage warnings. Scanned PDFs are not OCR'd. Public URL ingestion
-pins validated public IP addresses, verifies HTTPS hostnames, rechecks redirects
-and applies time/size limits; it does not bypass login, fetch subresources or
-execute webpage JavaScript. At most 30 supplementary sources are supported.
-
-### Hosted versus local execution
-
-The instructions above supersede the earlier fail-closed-only hosted milestone.
-Valid hosted configuration selects PostgreSQL/private Blob and Workflows/Sandbox
-instead of local files/background threads. Missing configuration still fails
-closed. Local execution retains SQLite, a private local vault and thread jobs.
-
-Useful references:
-[Vercel Function limits](https://vercel.com/docs/functions/limitations),
-[Vercel client uploads](https://vercel.com/docs/vercel-blob/client-upload),
-[OWASP browser-storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html).
-
-AI-powered Canvas LMS course to HAX site builder — a local web app for instructors.
-
-## What it does
-
-Pulls a course from Canvas, runs it through an AI evaluation and enhancement pipeline, and produces a deployable [HAX](https://haxtheweb.org/) site with:
-
-- **AI Dashboard** — visual overview with summary cards, risk vs leverage chart, due dates, and filterable item table
-- **AI Readiness Report** — detailed per-item scores, strengths, concerns, and prioritized recommendations
-- **AI Changes Report** — side-by-side diff of every item: original vs. AI-enhanced
-- **HAX Site** — the final AI-enhanced course, served locally
-
-## Prerequisites
-
-| Requirement | How to get it |
-|---|---|
-| **Node.js 22+** | [nodejs.org](https://nodejs.org/en/download) |
-| **Python 3.10+** | [python.org/downloads](https://www.python.org/downloads/) |
-| **HAX CLI** | Included by the current launcher; legacy standalone scripts may need their own CLI |
-| **Canvas course source** | A local `.imscc` course export, or a Canvas URL/API token |
-| **AI API key** | NebulaONE, Anthropic, OpenAI, or Gemini |
-
-## Run
-
-```bash
-npx hax-ai-canvas
-```
-
-That's it. On first run, this will:
-1. Copy the app to `~/.canvas-course-builder/`
-2. Create a Python virtual environment
-3. Install Python dependencies (~1 minute)
-4. Open your browser at `http://127.0.0.1:5050`
-
-Subsequent runs start in seconds (setup is cached).
-
-## First-time setup (in the browser)
-
-1. **Requirements** tab — confirms Python, Node, and packages are ready (with beginner-friendly install guides)
-2. **Configuration** tab — enter your AI provider key. Canvas URL/token are only needed for the API source.
-3. **Run** tab — choose **Connect to Canvas API** and enter a Course ID, or **Use a local Canvas export file (.imscc)**. For a file, select it and click **Import & Inspect File**, review the coverage/warnings, then click **Run Pipeline**.
-4. **Done** — buttons appear to open the HAX site, dashboard, readiness report, and changes report
-5. **History** tab — revisit reports for any previously processed course
-
-## Analyze a saved Canvas course without a Canvas token
-
-In Canvas, choose **Settings → Export Course Content → Course → Create Export**,
-then download the `.imscc` file. On this app's **Run** page, select the local
-export-file source and choose that file. Do not unzip it or enter its filesystem
-path. The browser transfers the selected file to this local application; no
-cloud-storage service is required.
-
-Importing and inspecting a file makes no Canvas or AI requests. AI evaluation
-and enhancement still require your selected AI provider's credentials and send
-course text to that provider. **Skip AI** preserves the imported original HTML
-and question prompts without making AI calls; it does not generate AI scores.
-Uncheck site build/install/start when you only want pipeline processing.
-
-The importer supports common Canvas pages, assignments, discussion prompts,
-HTML syllabi, bundled documents/media and text/choice extraction from supported
-QTI quizzes. It preserves module metadata, but the current HAX builder groups
-content by type. Quiz imports are for instructional analysis, not executable
-assessment/grade restoration. Unsupported quiz formats, missing resources,
-external tools and excluded executable assets produce preview warnings.
-Student submissions, grades, external-tool content and externally hosted media
-may not be included in a Canvas export.
-
-Each import gets a new internal course ID and separate normalized export folder;
-it does not synchronize with or overwrite an existing Canvas course. Imports
-are limited to **256 MiB compressed**, **1 GiB expanded**, **10,000 entries**
-and **128 MiB per entry** (XML has a tighter limit). Large media-heavy exports
-may need to be reduced before importing. Files are validated for unsafe paths,
-archive links and XML entities. Active HTML is removed before rendering.
-Normalized content remains under `exports/` until you remove it.
-
-**Import a Shared Course** is a separate feature for this tool's own processed
-course ZIPs; it does not accept Canvas IMSCC files.
-
-### Running source changes locally
-
-The public `npx hax-ai-canvas` command runs the published package, not unpublished
-changes in this checkout. With Python dependencies installed, launch this source
-using `python3 python/app/app.py` from the repository root.
-
-### Offline tests
-
-Run `python3 -m unittest discover -s tests -v` from the repository root.
-Tests create synthetic cartridges and temporary outputs; they do not call Canvas,
-AI providers, npm or the HAX CLI.
-
-## Where your data is stored
-
-For the npm-installed app, user data lives in `~/.canvas-course-builder/`.
-When launching directly from this checkout, it lives under `python/` instead:
-
-| Path | Contents |
-|---|---|
-| `.env` | Your credentials (Canvas token, API keys) |
-| `exports/` | Raw Canvas export JSON |
-| `course_pipeline.db` | SQLite pipeline database |
-| `hax_prep/` | Intermediate markdown/HTML files |
-
-HAX sites are created at `~/.hax-ai/sites/<course-code>/`.
-
-## Updating
-
-```bash
-npx hax-ai-canvas@latest
-```
-
-Your `.env` and course data are preserved on updates.
-
-## Supported AI providers
-
-| Provider | Env var needed |
-|---|---|
-| NebulaONE (default) | `NEBULA_API_KEY`, `NEBULA_BASE_URL` |
-| Anthropic | `ANTHROPIC_API_KEY` |
-| OpenAI | `OPENAI_API_KEY` |
-| Gemini | `GEMINI_API_KEY` |
-
-## Stop the app
-
-Press `Ctrl+C` in the terminal.
+## Known limitations
+- **Not yet tested against real Canvas.** Export parsing and the extension's
+  API calls follow Canvas's formats and documentation; validate with real
+  courses (see the Phase 1 plan, Task 12), especially New Quizzes.
+- **Upload size.** Slim packages (up to 48 MiB) and extension bundles (up to
+  16 MiB) are sent in pieces under 4 MB, because hosting platforms cap request
+  size, and assembled server-side.
+- **Firefox** is validated by build checks and the bridge hand-off tested in
+  Chromium, not in Firefox itself; run `npx web-ext lint` and try it in
+  Firefox before publishing.
+- **HAX-theme preview** was tested with HAX's own built components served
+  locally; it relies on `cdn.hax.cloud` sending CORS headers for the sandboxed
+  page. If a deployment shows a blank HAX preview, host HAX's build (from the
+  `@haxtheweb/haxcms-nodejs` package's `dist/public`) and set `HAX_CDN_URL`.
+  Run `tests-js/hax-preview.test.cjs` with `HAX_TEST_CDN_DIR` pointing at it.
+- **Institutional connection** is OAuth2 only; LTI 1.3 (launching from inside
+  Canvas) needs an institution's registration to build and test.
+- **Canvas import package** follows the Canvas Common Cartridge format and
+  round-trips through this app's importer; try it on a sandbox course before
+  importing into a live one.
+- **Quality evaluation** needs a real AI key; `scripts/evaluate_consultant.py`
+  runs it and writes a report for a person to review.

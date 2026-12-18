@@ -34,6 +34,11 @@ def _anthropic_request_options(provider, model, max_tokens, isolated):
     return options
 
 
+# The hosting platform ends a request at 300 seconds; leave room to save the result.
+TOTAL_BUDGET_SECONDS = 270
+MIN_ATTEMPT_SECONDS = 45  # a retry with less time than this cannot finish a real answer
+
+
 def _retryable(exc):
     import httpx
     if isinstance(exc, (AIResponseError, AttributeError, TypeError, ValueError, IndexError)):
@@ -43,8 +48,64 @@ def _retryable(exc):
         status = getattr(exc, "code", None)
     if type(status) is int:
         return status in (408, 409, 429) or 500 <= status <= 599
-    return (isinstance(exc, (httpx.TransportError, TimeoutError, ConnectionError))
-            or type(exc).__name__ in ("APIConnectionError", "APITimeoutError"))
+    # A timed-out request is not retried: a second wait cannot fit in the request limit.
+    if isinstance(exc, (httpx.TimeoutException, TimeoutError)) or type(exc).__name__ == "APITimeoutError":
+        return False
+    return (isinstance(exc, (httpx.TransportError, ConnectionError))
+            or type(exc).__name__ == "APIConnectionError")
+
+
+def _json_only(text):
+    """The JSON object in an answer, tolerating code fences or a sentence around it."""
+    if not isinstance(text, str):
+        return text
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        stripped = stripped.split("\n", 1)[1] if "\n" in stripped else ""
+        stripped = stripped.rsplit("```", 1)[0].strip()
+    try:
+        json.loads(stripped)
+        return stripped
+    except ValueError:
+        pass
+    start, end = stripped.find("{"), stripped.rfind("}")
+    if 0 <= start < end:
+        candidate = stripped[start:end + 1]
+        try:
+            json.loads(candidate)
+            return candidate
+        except ValueError:
+            pass
+    return text
+
+
+def provider_failure(exc):
+    """A specific, safe message for a failed provider request (never the provider's own text,
+    which can echo credentials). The status and error type are logged for diagnosis."""
+    status = getattr(exc, "status_code", None)
+    if type(status) is not int:
+        status = getattr(exc, "code", None) if type(getattr(exc, "code", None)) is int else None
+    name = type(exc).__name__
+    logger.warning("AI provider request failed: %s (status %s)", name, status)
+    if name in ("APITimeoutError", "ReadTimeout", "TimeoutException") or isinstance(exc, TimeoutError) or status == 408:
+        return ("The AI took too long to answer this step and the request timed out. Try again; if it keeps "
+                "happening, choose a faster recommended model.")
+    if status in (401, 403):
+        return "The AI provider rejected your key. Check the key (or reconnect OpenRouter), then retry."
+    if status == 402:
+        return "Your AI account is out of credit or over its spending limit. Add credit or raise the limit, then retry."
+    if status == 404:
+        return "The selected model is not available to your key. Refresh the model list and choose another."
+    if status == 429:
+        return "The AI provider is limiting requests right now (rate limit). Wait a minute, then retry."
+    if status == 413 or status == 400:
+        return ("The AI provider refused this request (it may be too large for the model, or the model does not "
+                "support structured answers). Try a recommended model.")
+    if type(status) is int and status >= 500:
+        return "The AI provider had a temporary problem. Wait a moment, then retry."
+    if name in ("APIConnectionError", "ConnectError") or isinstance(exc, ConnectionError):
+        return "Could not reach the AI provider. Check the connection, then retry."
+    return "The AI provider request failed. Check your key, model and connection, then retry."
 
 
 def _anthropic_text(response, max_tokens=None):
@@ -95,10 +156,10 @@ def _openai_chat_text(response):
     choice = choices[0]
     reason = _field(choice, "finish_reason")
     if reason == "length":
-        raise AIResponseError("The AI exhausted its output allowance before completing the answer. No incomplete assessment or automatic retry was accepted.")
+        raise AIResponseError("The AI ran out of room before finishing its answer, so nothing from this step was saved. Try again; if it keeps happening, choose one of the recommended models (very large “thinking” models such as Opus are slower and use more room).")
     message = _field(choice, "message")
     if reason == "content_filter" or _field(message, "refusal"):
-        raise AIResponseError("The AI declined or filtered this request. No assessment was fabricated or automatically retried.")
+        raise AIResponseError("The AI declined or filtered this request; nothing was saved.")
     if reason != "stop":
         raise AIResponseError("The selected model did not complete a text answer. Its API or tool-only response is incompatible with this request.")
     text = _field(message, "content")
@@ -110,9 +171,9 @@ def _openai_chat_text(response):
 def _openai_response_text(response):
     status = _field(response, "status")
     if status == "incomplete":
-        raise AIResponseError("The AI response was incomplete, possibly because its reasoning and answer reached the output cap. No automatic retry was made.")
+        raise AIResponseError("The AI ran out of room before finishing its answer, so nothing from this step was saved. Try again; if it keeps happening, choose one of the recommended models (very large “thinking” models such as Opus are slower and use more room).")
     if status != "completed":
-        raise AIResponseError("The selected model did not complete its response; no assessment or automatic retry was accepted.")
+        raise AIResponseError("The selected model did not complete its response; nothing was saved. Try again or choose another model.")
     output = _field(response, "output")
     if not isinstance(output, list):
         raise AIResponseError("The model returned an invalid response format.")
@@ -130,7 +191,7 @@ def _openai_response_text(response):
             raise AIResponseError("The model returned invalid answer content.")
         for block in content:
             if _field(block, "type") == "refusal":
-                raise AIResponseError("The AI declined this request; no assessment was fabricated.")
+                raise AIResponseError("The AI declined this request; nothing was saved.")
             text = _field(block, "text")
             if _field(block, "type") != "output_text" or not isinstance(text, str):
                 raise AIResponseError("The model returned unsupported answer content.")
@@ -149,16 +210,16 @@ def _enum_name(value):
 def _gemini_text(response):
     blocked = _enum_name(_field(_field(response, "prompt_feedback"), "block_reason"))
     if blocked and blocked not in ("BLOCK_REASON_UNSPECIFIED", "UNSPECIFIED"):
-        raise AIResponseError("The AI blocked this request. No assessment was fabricated or automatically retried.")
+        raise AIResponseError("The AI blocked this request; nothing was saved.")
     candidates = _field(response, "candidates")
     if not isinstance(candidates, list) or len(candidates) != 1:
         raise AIResponseError("The AI returned no single completed text answer.")
     candidate = candidates[0]
     reason = _enum_name(_field(candidate, "finish_reason"))
     if reason == "MAX_TOKENS":
-        raise AIResponseError("The AI exhausted its thinking/answer allowance before completing the response. No automatic retry was made.")
+        raise AIResponseError("The AI ran out of room before finishing its answer, so nothing from this step was saved. Try again; if it keeps happening, choose one of the recommended models (very large “thinking” models such as Opus are slower and use more room).")
     if reason != "STOP":
-        raise AIResponseError("The AI response was blocked, incomplete or incompatible; no assessment was fabricated.")
+        raise AIResponseError("The AI response was blocked, incomplete or incompatible; nothing was saved.")
     content = _field(_field(candidate, "content"), "parts")
     if not isinstance(content, list):
         raise AIResponseError("The AI returned an invalid text response.")
@@ -302,6 +363,7 @@ class AIClient:
                 "anthropic": "https://api.anthropic.com",
                 "openai": "https://api.openai.com/v1",
                 "gemini": "https://generativelanguage.googleapis.com",
+                "openrouter": "https://openrouter.ai/api/v1",
             }
             base_url = base_url if p == "nebula" else origins.get(p)
             if not base_url:
@@ -322,7 +384,7 @@ class AIClient:
                         del request.headers[header]
                 if p in ("anthropic", "nebula"):
                     request.headers["x-api-key"] = api_key
-                elif p == "openai":
+                elif p in ("openai", "openrouter"):
                     request.headers["authorization"] = "Bearer " + api_key
                 else:
                     request.headers["x-goog-api-key"] = api_key
@@ -357,6 +419,14 @@ class AIClient:
                                   **({"max_retries": 0} if self.isolated_credentials else {}))
             print(f"  AI : OpenAI/{self.model}")
 
+        elif p == "openrouter":
+            if not HAS_OPENAI:
+                raise ImportError("openai package missing — pip install openai")
+            if not self.isolated_credentials:
+                raise ValueError("OpenRouter is available only with explicit per-user credentials.")
+            # OpenAI-compatible API; the isolating transport pins openrouter.ai.
+            self._client = OpenAI(api_key=api_key, max_retries=0, **isolated_options)
+
         elif p == "gemini":
             if not HAS_GEMINI:
                 raise ImportError(
@@ -375,7 +445,7 @@ class AIClient:
 
         else:
             raise ValueError(
-                f"Unknown provider {p!r}. Choose from: anthropic, nebula, openai, gemini"
+                f"Unknown provider {p!r}. Choose from: anthropic, nebula, openai, gemini, openrouter"
             )
 
     # ── public API ────────────────────────────────────────────────────────────
@@ -392,14 +462,25 @@ class AIClient:
         """
         Call the LLM.  Retries up to 3 times with exponential back-off
         (1 s, 2 s) before re-raising the last exception.
+
+        All attempts together stay within TOTAL_BUDGET_SECONDS, because the
+        hosting platform ends the whole request at 300 seconds: an attempt is
+        never given more time than is left, and no retry starts unless a
+        useful amount of time remains. Without this, a slow failure followed
+        by a retry outlived the request, and the instructor's turn was lost.
         """
         last_exc: Optional[Exception] = None
+        started = time.monotonic()
         for attempt in range(3):
+            remaining = TOTAL_BUDGET_SECONDS - (time.monotonic() - started)
+            if attempt and remaining < MIN_ATTEMPT_SECONDS:
+                logger.warning("LLM retry skipped: %ds left in the request budget", max(0, int(remaining)))
+                break
             try:
                 if response_schema is None:
-                    return self._call_once(system, prompt, max_tokens, timeout)
-                return self._call_once(system, prompt, max_tokens, timeout,
-                                       response_schema=response_schema)
+                    return self._call_once(system, prompt, max_tokens, timeout, budget=remaining)
+                return _json_only(self._call_once(system, prompt, max_tokens, timeout,
+                                                  response_schema=response_schema, budget=remaining))
             except Exception as exc:
                 last_exc = exc
                 if not _retryable(exc):
@@ -425,13 +506,23 @@ class AIClient:
         timeout:    Optional[int],
         *,
         response_schema: Optional[dict] = None,
+        budget: Optional[float] = None,
     ) -> str:
         p = self.provider
         plan = (self.preflight(system, prompt, max_tokens, response_schema=response_schema)
                 if self.isolated_credentials else None)
         schema = (response_schema if plan and plan["capabilities"]["structured_outputs"] else None)
+        if response_schema is not None and schema is None:
+            # The model cannot take a schema natively: describe the expected answer instead.
+            system = ((system + "\n\n") if system else "") + (
+                "Answer with one JSON object only: no introduction, no explanation and no code fences. "
+                "It must match this JSON Schema:\n" + json.dumps(response_schema, separators=(",", ":")))
         output = plan["max_output_tokens"] if plan else max_tokens
-        effective_timeout = timeout or max(60, 30 + output // 100)
+        # Long answers (a whole syllabus, a course structure) can take minutes; stay inside the
+        # hosting platform's 300-second request limit.
+        effective_timeout = timeout or min(270, max(90, 30 + output // 40))
+        if budget is not None:
+            effective_timeout = max(1, min(effective_timeout, int(budget)))
 
         if p in ("anthropic", "nebula"):
             options = {"max_tokens": output}
@@ -480,6 +571,15 @@ class AIClient:
                 timeout=effective_timeout,
             )
             return _openai_chat_text(r) if plan else r.choices[0].message.content.strip()
+
+        if p == "openrouter":
+            options = {"model": self.model, "max_tokens": output, "timeout": effective_timeout,
+                       "messages": [{"role": "system", "content": system},
+                                    {"role": "user", "content": prompt}]}
+            if schema is not None:
+                options["response_format"] = {"type": "json_schema", "json_schema": {
+                    "name": "course_consultant", "schema": schema, "strict": True}}
+            return _openai_chat_text(self._client.chat.completions.create(**options))
 
         if p == "gemini":
             # Gemini uses a single combined prompt

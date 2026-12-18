@@ -1,0 +1,46 @@
+{
+  "praw": {
+    "commit": "846905d8acb9774b38905d8dadf4f1591ee2424d",
+    "reviewed": ["skills/hax-site-generator/SKILL.md"],
+    "url": "https://github.com/haxtheweb/PRAW"
+  },
+  "review": "Unmodified official checker and draft-2020-12 schemas, reviewed alongside haxcms-nodejs src/lib/siteZip.js and its bounded ZIP admission. No certification or browser-only processing is claimed. Apache-2.0 licenses accompany each source. Contract changes require review, explicit pin changes, then scripts/hax-contracts.py. --check verifies local integrity; --upstream-check checks the pinned remote artifacts.",
+  "artifacts": [
+    {
+      "local": "python/app/static/vendor/hax-site-check.js",
+      "url": "https://raw.githubusercontent.com/haxtheweb/haxcms-nodejs/6cc2ded219040b093dbd4f51ec074c9232688789/src/lib/shared/hax-site-check.js",
+      "sha256": "d8e56311972befae511118a202d2b6d1e172576ce28f803dad22a0f36ce483eb",
+      "license": "Apache-2.0"
+    },
+    {
+      "local": "python/app/static/vendor/HAXCMS-LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/haxtheweb/haxcms-nodejs/6cc2ded219040b093dbd4f51ec074c9232688789/LICENSE.md",
+      "sha256": "e7a5e146ee1e9a2d9615dee6b506ee545e0d81c59e498e039f0b2c6ec11db120",
+      "license": "Apache-2.0"
+    },
+    {
+      "local": "python/app/static/vendor/kit-schema/kit-supplier.schema.json",
+      "url": "https://raw.githubusercontent.com/haxtheweb/kit-schema/c736a95c4f4b6376d6e2efeefad4da26fadd4d25/schemas/kit-supplier.schema.json",
+      "sha256": "47288202b1942d0ca94848b56718f630a96f083e53ac629eee8b0957fd930c50",
+      "license": "Apache-2.0"
+    },
+    {
+      "local": "python/app/static/vendor/kit-schema/handoff-message.schema.json",
+      "url": "https://raw.githubusercontent.com/haxtheweb/kit-schema/c736a95c4f4b6376d6e2efeefad4da26fadd4d25/schemas/handoff-message.schema.json",
+      "sha256": "727c8ecc8bdad90e2a0ad82e89a737f89590e617c4b15477d64c6d92789b822c",
+      "license": "Apache-2.0"
+    },
+    {
+      "local": "python/app/static/vendor/kit-schema/lineage.schema.json",
+      "url": "https://raw.githubusercontent.com/haxtheweb/kit-schema/c736a95c4f4b6376d6e2efeefad4da26fadd4d25/schemas/lineage.schema.json",
+      "sha256": "d882df660936fa0632584fe9a63ea43c8bf4bb997c48c5566d1291ce8779a199",
+      "license": "Apache-2.0"
+    },
+    {
+      "local": "python/app/static/vendor/kit-schema/LICENSE.txt",
+      "url": "https://raw.githubusercontent.com/haxtheweb/kit-schema/c736a95c4f4b6376d6e2efeefad4da26fadd4d25/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "license": "Apache-2.0"
+    }
+  ]
+}

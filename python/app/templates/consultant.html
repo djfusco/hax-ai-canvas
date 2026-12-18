@@ -1,0 +1,567 @@
+{% extends "base.html" %}
+{% block title %}Course Consultant{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='consultant.css') }}">{% endblock %}
+{% block content %}
+<div class="cc" id="cc">
+  <p id="cc-error" class="cc-banner cc-banner-error" role="alert" hidden></p>
+  <p id="cc-status" class="cc-status" role="status" aria-live="polite"></p>
+  <section id="cc-progress" class="cc-progress" aria-label="Progress" hidden>
+    <div class="cc-progress-head">
+      <div><strong id="cc-progress-title"></strong> <span id="cc-progress-time" class="cc-muted"></span></div>
+      <button id="cc-progress-cancel" type="button" class="cc-btn cc-btn-quiet">Cancel</button>
+    </div>
+    <ol id="cc-progress-steps" class="cc-progress-steps" aria-live="polite"></ol>
+  </section>
+
+  <!-- Sign in (cloud) -->
+  <section id="cc-signin" class="cc-card cc-narrow" hidden aria-labelledby="cc-signin-title">
+    <h1 id="cc-signin-title">Sign in to Course Consultant</h1>
+    <form id="cc-invite-form" hidden>
+      <label for="cc-invite">Invitation code</label>
+      <input id="cc-invite" autocomplete="one-time-code" required>
+      <button type="submit" class="cc-btn">Continue</button>
+    </form>
+    <form id="cc-email-form" hidden>
+      <label for="cc-email">Email</label>
+      <input id="cc-email" type="email" autocomplete="email" required>
+      <button type="submit" class="cc-btn">Email me a code</button>
+    </form>
+    <form id="cc-code-form" hidden>
+      <label for="cc-code">Six-digit code</label>
+      <input id="cc-code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required>
+      <button type="submit" class="cc-btn">Sign in</button>
+    </form>
+  </section>
+
+  <div id="cc-app" hidden>
+    <!-- Workspace and AI bar -->
+    <div class="cc-bar">
+      <div class="cc-bar-group">
+        <label for="cc-workspace" class="cc-sr">Course</label>
+        <select id="cc-workspace"></select>
+        <button id="cc-new" type="button" class="cc-btn cc-btn-quiet">New course</button>
+      </div>
+      <button id="cc-ai-toggle" type="button" class="cc-chip" aria-expanded="false" aria-controls="cc-ai">
+        <span class="cc-dot" id="cc-ai-dot" aria-hidden="true"></span><span id="cc-ai-label">Choose an AI model</span>
+      </button>
+    </div>
+
+    <!-- AI provider and model -->
+    <section id="cc-ai" class="cc-card" hidden aria-labelledby="cc-ai-title">
+      <h2 id="cc-ai-title">AI model</h2>
+      <p class="cc-muted">Bring your own AI account. Your provider may charge for requests; review its pricing and
+        spending limits. Course Consultant's server processes your course content and sends relevant excerpts to
+        the provider you choose.</p>
+      <div class="cc-providers" role="radiogroup" aria-label="AI provider">
+        <button type="button" class="cc-provider" data-provider="openrouter" role="radio">
+          <strong>OpenRouter</strong><span>One account, every major model. Easiest.</span></button>
+        <button type="button" class="cc-provider" data-provider="anthropic" role="radio">
+          <strong>Anthropic</strong><span>Claude models with your API key.</span></button>
+        <button type="button" class="cc-provider" data-provider="openai" role="radio">
+          <strong>OpenAI</strong><span>GPT models with your API key.</span></button>
+        <button type="button" class="cc-provider" data-provider="gemini" role="radio">
+          <strong>Google Gemini</strong><span>Gemini models with your API key.</span></button>
+      </div>
+      <div id="cc-ai-connect" hidden>
+        <div id="cc-openrouter-connect" hidden>
+          <button id="cc-openrouter" type="button" class="cc-btn">Connect with OpenRouter</button>
+          <p class="cc-muted">You'll approve access on openrouter.ai and come straight back. You can set a spending limit there.</p>
+          <p class="cc-muted"><strong>Or paste a key.</strong> If someone gave you an OpenRouter API key, you do not need
+            your own OpenRouter account: paste it below. A shared key spends from its owner's balance, so its owner
+            should set a spending limit on it in OpenRouter.</p>
+        </div>
+        <form id="cc-key-form" hidden>
+          <label for="cc-key" id="cc-key-label">API key</label>
+          <input id="cc-key" type="password" autocomplete="off" required>
+          <label class="cc-check"><input id="cc-remember" type="checkbox"> Remember on this browser for 30 days</label>
+          <button type="submit" class="cc-btn">Save key</button>
+        </form>
+      </div>
+      <div id="cc-models" hidden>
+        <label for="cc-model">Model</label>
+        <div class="cc-row">
+          <select id="cc-model"></select>
+          <button id="cc-model-refresh" type="button" class="cc-btn cc-btn-quiet">Refresh list</button>
+        </div>
+        <p id="cc-model-note" class="cc-muted"></p>
+        <div class="cc-row">
+          <button id="cc-model-use" type="button" class="cc-btn">Use this model</button>
+          <button id="cc-forget" type="button" class="cc-btn cc-btn-quiet">Disconnect this provider</button>
+        </div>
+      </div>
+    </section>
+
+    <nav class="cc-tabs" role="tablist" aria-label="Course Consultant">
+      <button role="tab" id="tab-course" aria-controls="view-course" aria-selected="true" type="button">1 · Your course</button>
+      <button role="tab" id="tab-consult" aria-controls="view-consult" aria-selected="false" type="button">2 · Consultation</button>
+      <button role="tab" id="tab-plan" aria-controls="view-plan" aria-selected="false" type="button">3 · Plan <span id="cc-plan-count" class="cc-count" hidden></span></button>
+      <button role="tab" id="tab-docs" aria-controls="view-docs" aria-selected="false" type="button">4 · Revised documents</button>
+      <button role="tab" id="tab-build" aria-controls="view-build" aria-selected="false" type="button">5 · Build the course</button>
+    </nav>
+
+    <!-- 1. Course -->
+    <section id="view-course" role="tabpanel" aria-labelledby="tab-course">
+      <div id="cc-intake">
+        <h1>Bring in your course</h1>
+        <p class="cc-muted">Choose one. Course Consultant reads text and structure only. Before saving, it removes likely
+          student information such as emails and names in class posts.</p>
+        <div class="cc-grid">
+          <article class="cc-card">
+            <h2>Upload a Canvas export</h2>
+            <p>In Canvas: <em>Settings → Export Course Content → Course</em>. Even multi-gigabyte exports work: videos and
+              other media stay on your computer and are only listed by name, unless you choose below to include
+              the small pictures your pages show.</p>
+            <details class="cc-help"><summary>Make a smaller export</summary>
+              <p>Choose <em>Select specific content</em>, then untick <em>Files</em>. The export is quicker to make and download.</p></details>
+            <label for="cc-export" class="cc-btn cc-file">Choose export (.imscc)</label>
+            <input id="cc-export" type="file" accept=".imscc,.zip" class="cc-sr">
+            <div id="cc-slim" hidden>
+              <progress id="cc-slim-progress" max="1" value="0"></progress>
+              <p id="cc-slim-text" class="cc-muted"></p>
+              <fieldset id="cc-docs" hidden><legend>Also include these documents as text? (optional)</legend>
+                <div id="cc-docs-list"></div></fieldset>
+              <fieldset id="cc-images" hidden><legend>Include the pictures your pages show? (optional)</legend>
+                <label><input id="cc-images-include" type="checkbox"> <span id="cc-images-label"></span></label>
+                <p class="cc-muted">Without them, pictures in the built course site appear as “image not included”.
+                  Only small pictures that your pages display are sent (no video, audio or documents). They are
+                  stored with the course, not sent to the AI, and are not checked for student information: leave
+                  this unticked if your pages show pictures of students or their work.</p></fieldset>
+              <button id="cc-slim-import" type="button" class="cc-btn" hidden>Import course</button>
+              <button id="cc-slim-cancel" type="button" class="cc-btn cc-btn-quiet">Cancel</button>
+            </div>
+          </article>
+          <article class="cc-card">
+            <h2>Use the browser extension</h2>
+            <p>Send the live course straight from Canvas: no export or download. It reads course content only, after you
+              click and review it.</p>
+            <ol class="cc-steps"><li>Install the Course Consultant extension for Chrome or Edge.</li>
+              <li>Open your course in Canvas and click the extension.</li>
+              <li>Review, then <em>Send to Course Consultant</em>.</li></ol>
+          </article>
+          <article class="cc-card" id="cc-canvas-card" hidden>
+            <h2>Connect to your school's Canvas</h2>
+            <p>Your institution has approved Course Consultant. Sign in to Canvas and choose a course; it reads course
+              content only, and the connection lasts one hour.</p>
+            <div id="cc-canvas-connect">
+              <label for="cc-institution">Institution</label>
+              <select id="cc-institution"></select>
+              <button id="cc-canvas-go" type="button" class="cc-btn">Connect to Canvas</button>
+            </div>
+            <div id="cc-canvas-pick" hidden>
+              <label for="cc-canvas-course">Your course</label>
+              <select id="cc-canvas-course"></select>
+              <div class="cc-row">
+                <button id="cc-canvas-import" type="button" class="cc-btn">Import course</button>
+                <button id="cc-canvas-disconnect" type="button" class="cc-btn cc-btn-quiet">Disconnect</button>
+              </div>
+            </div>
+          </article>
+          <article class="cc-card">
+            <h2>Start from documents</h2>
+            <p>No Canvas course? Add your syllabus or describe the course.</p>
+            <form id="cc-docs-form">
+              <label for="cc-docs-title">Course title</label>
+              <input id="cc-docs-title" maxlength="200">
+              <label for="cc-docs-files">Documents (PDF, Word, PowerPoint, text)</label>
+              <input id="cc-docs-files" type="file" multiple accept=".pdf,.docx,.pptx,.txt,.md,.csv,.html">
+              <label for="cc-docs-notes">Or describe the course</label>
+              <textarea id="cc-docs-notes" rows="4" maxlength="60000"></textarea>
+              <button type="submit" class="cc-btn">Use these</button>
+            </form>
+          </article>
+        </div>
+        <details class="cc-help cc-instructor"><summary>Your name (optional)</summary>
+          <label for="cc-instructor">So it isn't mistaken for a student's name when removing student information</label>
+          <input id="cc-instructor" maxlength="200" autocomplete="name"></details>
+      </div>
+
+      <div id="cc-course" hidden>
+        <div class="cc-head">
+          <div><h1 id="cc-course-title"></h1><p id="cc-course-meta" class="cc-muted"></p></div>
+          <button id="cc-replace" type="button" class="cc-btn cc-btn-quiet">Replace course</button>
+        </div>
+        <p id="cc-privacy" class="cc-banner"></p>
+        <div id="cc-map"></div>
+        <details class="cc-card cc-a11y" id="cc-a11y">
+          <summary><strong>Accessibility check</strong> <span id="cc-a11y-summary" class="cc-muted">(WCAG 2.1 AA, no AI)</span></summary>
+          <p class="cc-muted">Checks what students would see: image descriptions, headings, link text, tables, embedded
+            frames and captions. “Fix with AI” makes a draft revision for you to review in Revised documents.</p>
+          <button id="cc-a11y-run" type="button" class="cc-btn cc-btn-quiet">Check accessibility</button>
+          <div id="cc-a11y-results"></div>
+        </details>
+        <div class="cc-grid cc-routes">
+          <article class="cc-card">
+            <h2>Talk it through</h2>
+            <p>Work through your course topic by topic with the consultant. You decide every change.</p>
+            <button id="cc-start-consult" type="button" class="cc-btn">Start the consultation</button>
+          </article>
+          <article class="cc-card">
+            <h2>Quick AI version</h2>
+            <p>The AI works through the consultation itself, from your course, and proposes changes with its
+              assumptions marked. You choose which changes to accept; it then drafts the plan and documents for you
+              to review and approve. Nothing is decided or approved for you.</p>
+            <button id="cc-quick" type="button" class="cc-btn cc-btn-quiet">Start the quick AI version</button>
+          </article>
+        </div>
+        <div class="cc-row">
+          <a id="cc-preview-course" class="cc-btn cc-btn-quiet" href="#" target="_blank" rel="noopener">Preview course site ↗</a>
+          <button type="button" class="cc-btn cc-btn-quiet cc-hax-preview">Preview in HAX theme ↗</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Consultation -->
+    <section id="view-consult" role="tabpanel" aria-labelledby="tab-consult" hidden>
+      <div class="cc-consult">
+        <aside class="cc-side" aria-label="Topics">
+          <h2>Topics</h2>
+          <ol id="cc-topics" class="cc-topics"></ol>
+          <button id="cc-next-topic" type="button" class="cc-btn cc-btn-quiet cc-wide" hidden>Done with this topic: next →</button>
+          <label for="cc-directness">Advice style</label>
+          <select id="cc-directness">
+            <option value="gentle">Gentle: mostly questions</option>
+            <option value="balanced">Balanced</option>
+            <option value="direct">Direct: clear recommendations</option>
+          </select>
+        </aside>
+        <div class="cc-chat">
+          <div id="cc-messages" class="cc-messages" aria-live="polite"></div>
+          <div id="cc-begin" class="cc-card cc-narrow" hidden>
+            <p>The consultant will start with a short snapshot of your course, then ask about your students and goals.</p>
+            <button id="cc-begin-btn" type="button" class="cc-btn">Begin</button>
+          </div>
+          <form id="cc-composer" class="cc-composer" hidden>
+            <label for="cc-message" class="cc-sr">Your message</label>
+            <textarea id="cc-message" rows="3" maxlength="6000" placeholder="Reply to the consultant…" required></textarea>
+            <button type="submit" class="cc-btn">Send</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Plan -->
+    <section id="view-plan" role="tabpanel" aria-labelledby="tab-plan" hidden>
+      <div class="cc-head">
+        <div><h1>Course Improvement Plan</h1>
+          <p class="cc-muted">Decide on each proposed change, then draft and edit the plan. Only changes you accept go into the plan and your revised documents.</p></div>
+        <div class="cc-row">
+          <a id="cc-plan-word" class="cc-btn cc-btn-quiet" href="#" download>Download Word</a>
+          <a id="cc-plan-html" class="cc-btn cc-btn-quiet" href="#" download>Download HTML</a>
+        </div>
+      </div>
+      <h2>Proposed changes</h2>
+      <p id="cc-decide-note" class="cc-muted"></p>
+      <div class="cc-row">
+        <button id="cc-accept-all" type="button" class="cc-btn cc-btn-quiet" hidden>Accept all proposed changes</button>
+        <button id="cc-quick-continue" type="button" class="cc-btn" hidden>Draft the plan and documents from accepted changes</button>
+      </div>
+      <div id="cc-proposals"></div>
+      <article class="cc-card cc-plan">
+        <div class="cc-head"><h2>Plan</h2>
+          <button id="cc-plan-draft" type="button" class="cc-btn">Draft the plan with AI</button></div>
+        <p id="cc-plan-note" class="cc-muted"></p>
+        <form id="cc-plan-form">
+          <label for="cc-plan-vision">Course vision</label>
+          <textarea id="cc-plan-vision" rows="4" maxlength="3000"></textarea>
+          <label for="cc-plan-outcomes">Learning outcomes (one per line)</label>
+          <textarea id="cc-plan-outcomes" rows="6"></textarea>
+          <label for="cc-plan-policy">Course AI policy (for students)</label>
+          <textarea id="cc-plan-policy" rows="5" maxlength="4000"></textarea>
+          <label for="cc-plan-questions">Open questions (one per line)</label>
+          <textarea id="cc-plan-questions" rows="3"></textarea>
+          <button type="submit" class="cc-btn">Save plan</button>
+        </form>
+        <div class="cc-row" id="cc-plan-history-row" hidden>
+          <label for="cc-plan-history" class="cc-sr">Earlier versions of the plan</label>
+          <select id="cc-plan-history"></select>
+          <button id="cc-plan-restore" type="button" class="cc-btn cc-btn-quiet">Restore this version</button>
+        </div>
+      </article>
+      <article class="cc-card cc-plan" id="cc-design">
+        <div class="cc-head"><h2>Course design</h2>
+          <button id="cc-design-draft" type="button" class="cc-btn">Draft the design with AI</button></div>
+        <p class="cc-muted">The design behind the course, worked backward as HAX courses are (Understanding by
+          Design): what students should come to understand, what would show it, then the weekly plan. The built
+          course opens with these big ideas and questions, each week says which understanding it serves, and the
+          check below shows where goals, graded work and the weekly plan do not yet line up.</p>
+        <p id="cc-design-rating" class="cc-banner" hidden></p>
+        <ul id="cc-design-checks" class="cc-list"></ul>
+        <details id="cc-design-unchecked" class="cc-muted" hidden><summary>What this check cannot judge</summary>
+          <ul id="cc-design-unchecked-list" class="cc-list"></ul></details>
+        <form id="cc-design-form">
+          <label for="cc-design-ideas">Big ideas (one per line)</label>
+          <textarea id="cc-design-ideas" rows="3"></textarea>
+          <label for="cc-design-understandings">Enduring understandings (one per line; each completes “Students will understand that …”)</label>
+          <textarea id="cc-design-understandings" rows="6"></textarea>
+          <label for="cc-design-overarching">Essential questions for the whole course (one per line)</label>
+          <textarea id="cc-design-overarching" rows="3"></textarea>
+          <label for="cc-design-topical">Essential questions for parts of the course (one per line)</label>
+          <textarea id="cc-design-topical" rows="5"></textarea>
+          <label for="cc-design-knowledge">Key knowledge (one per line)</label>
+          <textarea id="cc-design-knowledge" rows="3"></textarea>
+          <label for="cc-design-skills">Skills (one per line)</label>
+          <textarea id="cc-design-skills" rows="3"></textarea>
+          <label for="cc-design-wrong">Predictable misunderstandings (one per line: the wrong idea | how to catch it | how to confront it)</label>
+          <textarea id="cc-design-wrong" rows="4"></textarea>
+          <button type="submit" class="cc-btn">Save design</button>
+        </form>
+        <h3>What the graded work shows</h3>
+        <p class="cc-muted">Each piece of graded work, the kind of evidence it is, and the understandings it
+          shows. Change a kind or tick the understandings, then save.</p>
+        <div id="cc-design-evidence"></div>
+      </article>
+    </section>
+
+    <!-- 4. Revised documents -->
+    <section id="view-docs" role="tabpanel" aria-labelledby="tab-docs" hidden>
+      <div class="cc-head">
+        <div><h1>Revised documents</h1>
+          <p class="cc-muted">Generate documents that carry out your accepted changes. Edit, ask for changes and approve
+            each one. The course site uses approved documents in place of the originals; everything else comes from your
+            course as it is.</p>
+          <p class="cc-muted">When the documents are ready, go to step 5 to build the finished course; preview it and
+            download it there. To add only these documents to your existing Canvas course, use the Canvas file here: in
+            Canvas open Settings, Import Course Content, Common Cartridge 1.x Package. They arrive as new unpublished
+            items marked “(revised)” in one module; nothing already in the course changes.</p></div>
+        <div class="cc-row">
+          <a id="cc-docs-zip" class="cc-btn cc-btn-quiet" href="#" download>Download documents (Word + HTML)</a>
+          <a id="cc-docs-imscc" class="cc-btn cc-btn-quiet" href="#" download>Documents for Canvas (.imscc)</a>
+          <button id="cc-approve-all" type="button" class="cc-btn cc-btn-quiet" hidden>Approve all drafts</button>
+          <button id="cc-docs-next" type="button" class="cc-btn">Next: build the course →</button>
+        </div>
+      </div>
+      <details class="cc-card cc-a11y" id="cc-quality">
+        <summary><strong>Quality check</strong> <span id="cc-quality-summary" class="cc-muted">(automatic, no AI)</span></summary>
+        <p class="cc-muted">Checks the consultation, plan and documents for common weaknesses: advice not grounded in
+          your course, statements nobody made, missing topics, vague outcomes, accessibility errors
+          and personal details. It cannot judge whether the advice is wise; you are the judge of that.</p>
+        <button id="cc-quality-run" type="button" class="cc-btn cc-btn-quiet">Run the quality check</button>
+        <div id="cc-quality-results"></div>
+      </details>
+      <article class="cc-card">
+        <h2>Create a document</h2>
+        <div class="cc-row">
+          <label for="cc-target" class="cc-sr">Document to create</label>
+          <select id="cc-target"></select>
+          <button id="cc-generate" type="button" class="cc-btn">Write it</button>
+        </div>
+      </article>
+      <details class="cc-card cc-bulk">
+        <summary><strong>Revise pages with one instruction</strong></summary>
+        <p class="cc-muted">For example: “Add a short ‘why this matters’ introduction”, or “Use descriptive link text and
+          add headings”. Each page becomes a draft for you to review.</p>
+        <label for="cc-bulk-instruction">Instruction</label>
+        <textarea id="cc-bulk-instruction" rows="2" maxlength="4000"></textarea>
+        <div class="cc-row"><button id="cc-bulk-all" type="button" class="cc-btn cc-btn-quiet">Select all</button>
+          <button id="cc-bulk-none" type="button" class="cc-btn cc-btn-quiet">Select none</button></div>
+        <fieldset class="cc-bulk-list"><legend class="cc-sr">Pages to revise</legend><div id="cc-bulk-items"></div></fieldset>
+        <button id="cc-bulk-run" type="button" class="cc-btn">Revise selected</button>
+      </details>
+      <div id="cc-documents"></div>
+    </section>
+
+    <!-- 5. Build the finished course -->
+    <section id="view-build" role="tabpanel" aria-labelledby="tab-build" hidden>
+      <h1 id="cc-build-title">Build the course</h1>
+      <p id="cc-build-intro" class="cc-muted">Build your finished course, then open it in HAX Browser to keep editing.</p>
+      <section id="cc-build-delivery" class="cc-card cc-build-delivery" aria-labelledby="cc-build-delivery-title">
+        <div class="cc-build-delivery-copy">
+          <h2 id="cc-build-delivery-title">Open your course in HAX</h2>
+        </div>
+        <button id="cc-build-open-hax" type="button" class="cc-btn cc-build-primary" disabled
+          aria-describedby="cc-build-delivery-state cc-build-open-hax-help">Open in HAX ↗</button>
+        <p id="cc-build-delivery-state" class="cc-build-delivery-help" role="status" aria-live="polite">Complete the build steps below to enable Open in HAX.</p>
+        <p id="cc-build-open-hax-help" class="cc-muted cc-build-delivery-help">Copy your student-facing course to
+          <strong>browser.hax.cloud</strong> and keep editing there. Approve the import in the new tab—no download
+          is needed. This does not publish a public website or sync later changes. Instructor-only pages are excluded.</p>
+        <section id="cc-hax-preflight" class="cc-banner cc-build-delivery-help" aria-labelledby="cc-hax-preflight-title" hidden>
+          <h3 id="cc-hax-preflight-title">HAX import check</h3>
+          <p id="cc-hax-preflight-summary" role="status" aria-live="polite"></p>
+          <ul id="cc-hax-preflight-problems" class="cc-list"></ul>
+        </section>
+      </section>
+
+      <details id="cc-build-other-options" class="cc-card cc-build-other-options">
+        <summary>Other options: previews, downloads and HAX Lite</summary>
+        <p class="cc-muted">You do not need these to open your finished course in HAX Browser.</p>
+        <section aria-labelledby="cc-build-preview-title">
+          <h3 id="cc-build-preview-title">Preview without editing</h3>
+          <div class="cc-build-option">
+            <div><strong>Check the content here</strong>
+              <p class="cc-muted">A read-only preview in Course Consultant. Includes your instructor-only section.
+                It does not send a site to HAX Browser.</p></div>
+            <a id="cc-build-preview" class="cc-btn cc-btn-quiet" href="#" target="_blank" rel="noopener">Preview content here ↗</a>
+          </div>
+          <div class="cc-build-option">
+            <div><strong>Check the HAX appearance</strong>
+              <p class="cc-muted">A temporary, read-only student view with your selected theme.
+                Use this to check the look, not to edit or import the site.</p>
+              <label for="cc-build-theme">Course appearance</label>
+              <select id="cc-build-theme" class="cc-build-theme"></select></div>
+            <button type="button" class="cc-btn cc-btn-quiet cc-hax-preview">Preview HAX appearance ↗</button>
+          </div>
+        </section>
+        <section id="cc-build-downloads" aria-labelledby="cc-build-downloads-title" hidden>
+          <h3 id="cc-build-downloads-title">Download files instead</h3>
+          <div class="cc-build-option">
+            <div><strong>For a backup or static web host</strong>
+              <p class="cc-muted">The student-facing HAX site, pictures and an offline reading view.
+                You do not need to download this before using Open in HAX.</p></div>
+            <a id="cc-build-zip" class="cc-btn cc-btn-quiet" href="#" download>Download course site (ZIP)</a>
+          </div>
+          <div class="cc-build-option">
+            <div><strong>For a new Canvas course</strong>
+              <p class="cc-muted">Import into a new, empty Canvas course. Items arrive unpublished;
+                keep the instructor section unpublished. This is not a HAX Browser import.</p></div>
+            <a id="cc-build-imscc" class="cc-btn cc-btn-quiet" href="#" download>Download for Canvas (.imscc)</a>
+          </div>
+          <div class="cc-build-option">
+            <div><strong>For reviewing or editing documents by hand</strong>
+              <p class="cc-muted">Word and HTML versions of all pages, including instructor material.
+                These are documents, not the editable HAX site.</p></div>
+            <a id="cc-build-docs" class="cc-btn cc-btn-quiet" href="#" download>Download all pages (Word + HTML)</a>
+          </div>
+        </section>
+        <section aria-labelledby="cc-hax-lite-option-title">
+          <h3 id="cc-hax-lite-option-title">Use your own HAX Lite server (advanced)</h3>
+          <p class="cc-muted">Only choose this if you already have a separate HAX Lite server address and account.
+            It copies the current student-facing course to that server as a new site.
+            <strong>This is not browser.hax.cloud.</strong></p>
+          <button id="cc-hax-lite-open" type="button" class="cc-btn cc-btn-quiet" aria-expanded="false"
+            aria-controls="cc-hax-lite">Connect my HAX Lite server</button>
+          <form id="cc-hax-lite" class="cc-hax-lite" hidden>
+          <p class="cc-muted">Approve publishing on your HAX Lite; no password or token is typed here.
+            Publishing again creates another site rather than updating an existing one.</p>
+          <label for="cc-hax-lite-address">Your HAX Lite address</label>
+          <input id="cc-hax-lite-address" type="url" required placeholder="https://lite.example.edu" autocomplete="url">
+          <label for="cc-hax-lite-slug">Site path</label>
+          <input id="cc-hax-lite-slug" required pattern="[a-z][a-z0-9-]{0,39}" maxlength="40" placeholder="ist-210-fall"
+            aria-describedby="cc-hax-lite-slug-help">
+          <p id="cc-hax-lite-slug-help" class="cc-muted">A lowercase letter, then up to 39 lowercase letters, digits or hyphens.</p>
+          <label for="cc-hax-lite-title">Title (optional)</label>
+          <input id="cc-hax-lite-title" maxlength="200" placeholder="Leave blank to use the course title">
+          <div class="cc-row">
+            <button type="submit" class="cc-btn">Connect and publish</button>
+            <button id="cc-hax-lite-cancel" type="button" class="cc-btn cc-btn-quiet">Cancel</button>
+          </div>
+        </form>
+        </section>
+        <details id="cc-build-attribution" class="cc-build-attribution">
+          <summary>Attribution and permissions</summary>
+          <form id="cc-export-settings" class="cc-export-settings" aria-labelledby="cc-export-settings-title">
+            <h3 id="cc-export-settings-title">Credit and license for your exports</h3>
+            <p id="cc-export-settings-help" class="cc-muted">Optional: save attribution to include in your exported course Kit.
+              No license is assumed. A copy in your own HAX Workbench is not a public website. Only publish or
+              share material when its permissions allow it; “All rights reserved” does not grant public remix rights.
+              Attribution travels with the course. Review the Workbench’s site-wide author and license settings
+              before publishing.</p>
+            <p id="cc-export-settings-error" class="cc-banner cc-banner-error" role="alert" hidden></p>
+            <label for="cc-export-author">Author or attribution</label>
+            <input id="cc-export-author" maxlength="200" autocomplete="name" aria-describedby="cc-export-settings-help">
+            <label for="cc-export-license">Content license</label>
+            <select id="cc-export-license">
+              <option value="">Unspecified — no license granted</option>
+              <option value="CC-BY-4.0">Creative Commons Attribution 4.0 (CC BY)</option>
+              <option value="CC-BY-SA-4.0">Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA)</option>
+              <option value="CC0-1.0">CC0 1.0 — public domain dedication</option>
+              <option value="all-rights-reserved">All rights reserved — no public remix permission</option>
+            </select>
+            <label for="cc-export-source">Original source URL (optional)</label>
+            <input id="cc-export-source" type="url" maxlength="2048" placeholder="https://example.edu/course">
+            <label class="cc-check" for="cc-export-rights"><input id="cc-export-rights" type="checkbox">
+              I have permission to copy and edit the included course material and to apply the selected license,
+              if any. This does not automatically publish it.</label>
+            <button type="submit" class="cc-btn">Save attribution and permissions</button>
+            <p id="cc-export-settings-status" role="status" aria-live="polite"></p>
+          </form>
+        </details>
+      </details>
+      <details id="cc-build-setup" class="cc-build-setup" open>
+        <summary id="cc-build-setup-label">Build steps</summary>
+      <article class="cc-card" id="cc-build-start">
+        <h2>1. Choose how much the AI builds</h2>
+        <div class="cc-providers" role="radiogroup" aria-label="Build option">
+          <button type="button" class="cc-provider" role="radio" aria-checked="true" data-mode="essential">
+            <strong>Essential (cheaper)</strong>
+            <span>Week-by-week structure, home and Start here pages, a schedule, weekly overviews with checklists, and
+              instructor notes. Your course pages keep their content, shown in a consistent layout.</span>
+            <span class="cc-build-cost" data-mode="essential"></span></button>
+          <button type="button" class="cc-provider" role="radio" aria-checked="false" data-mode="full">
+            <strong>Full (more AI work)</strong>
+            <span>Everything in Essential, and every course page is reorganised into the same student-friendly
+              structure (purpose, what to do, how it's graded, using AI, getting help), keeping your wording.</span>
+            <span class="cc-build-cost" data-mode="full"></span></button>
+        </div>
+        <button id="cc-build-propose" type="button" class="cc-btn">Propose the week-by-week structure</button>
+      </article>
+      <article class="cc-card cc-plan" id="cc-build-structure" hidden>
+        <h2>2. Review the structure</h2>
+        <div id="cc-build-manual" class="cc-banner" hidden>
+          <strong>To do by hand in Canvas.</strong> Course Consultant reorganises and revises what is already in your
+          course. It cannot add an assignment or change points, weights or dates, so these accepted changes need you:
+          <ul id="cc-build-manual-list" class="cc-list"></ul>
+        </div>
+        <p id="cc-build-summary" class="cc-muted"></p>
+        <div id="cc-build-weeks"></div>
+        <div class="cc-row">
+          <button id="cc-build-save" type="button" class="cc-btn cc-btn-quiet">Save changes to the structure</button>
+          <button id="cc-build-run" type="button" class="cc-btn">Build the course</button>
+        </div>
+        <p id="cc-build-estimate" class="cc-muted"></p>
+      </article>
+      </details>
+      <article class="cc-card cc-plan" id="cc-build-pages" hidden>
+        <h2>3. Review the pages</h2>
+        <p class="cc-muted">Review or revise your pages here. When every build step is complete,
+          use <strong>Open in HAX</strong> at the top to continue editing the student-facing site.</p>
+        <div id="cc-build-list"></div>
+        <button id="cc-build-discard" type="button" class="cc-btn cc-btn-quiet">Discard the built course</button>
+      </article>
+      <details class="cc-card cc-a11y" id="cc-pagecheck">
+        <summary><strong>Page check</strong> <span id="cc-pagecheck-summary" class="cc-muted">(HAX's page audits, no AI)</span></summary>
+        <p class="cc-muted">Checks the pages students will see the way HAX audits its own courses: text that is too
+          dense to read, weeks where students only read and are never asked to respond, and weeks with nothing but
+          text. Each finding says which HAX block fixes it.</p>
+        <button id="cc-pagecheck-run" type="button" class="cc-btn cc-btn-quiet">Check the pages</button>
+        <div id="cc-pagecheck-results"></div>
+      </details>
+      <details class="cc-card cc-share" id="cc-share">
+        <summary>Share a read-only link</summary>
+        <p class="cc-muted">Anyone with the link can read the plan and the course site as students would see it (for example an
+          instructional designer or your chair). They cannot change anything or see your consultation, the instructor section or AI settings.
+          The link shows your latest work, lasts 90 days, and stops working as soon as you turn sharing off.</p>
+        <div id="cc-share-on" hidden>
+          <label for="cc-share-url">Shared link</label>
+          <div class="cc-row">
+            <input id="cc-share-url" type="text" readonly>
+            <button id="cc-share-copy" type="button" class="cc-btn cc-btn-quiet">Copy link</button>
+            <button id="cc-share-stop" type="button" class="cc-btn cc-btn-quiet">Turn off sharing</button>
+          </div>
+        </div>
+        <button id="cc-share-start" type="button" class="cc-btn">Create a read-only link</button>
+      </details>
+    </section>
+
+    <details class="cc-card" id="cc-data">
+      <summary>Your data: delete a course or everything</summary>
+      <p class="cc-muted">Course Consultant keeps each course's text, your consultation, the plan, the documents and
+        the built course until you delete them. Deleting cannot be undone, and shared links stop working.
+        Download anything you want to keep first.</p>
+      <div class="cc-row">
+        <button id="cc-delete-course" type="button" class="cc-btn cc-btn-quiet">Delete this course</button>
+        <button id="cc-delete-all" type="button" class="cc-btn cc-btn-quiet">Delete all my courses and saved AI keys</button>
+      </div>
+    </details>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='slim-export.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/hax-site-check.js') }}"></script>
+<script src="{{ url_for('static', filename='hax-zip-preflight.js') }}"></script>
+<script src="{{ url_for('static', filename='hax-handoff.js') }}"></script>
+<script src="{{ url_for('static', filename='consultant-ui.js') }}"></script>
+<script src="{{ url_for('static', filename='consultant-requests.js') }}"></script>
+<script src="{{ url_for('static', filename='consultant.js') }}"></script>
+<script type="module" src="{{ url_for('static', filename='ddd-interface.js') }}"></script>
+{% endblock %}

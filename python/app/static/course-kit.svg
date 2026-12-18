@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Course Consultant course Kit</title>
+  <rect width="64" height="64" rx="12" fill="#002e50"/>
+  <path d="M12 16h17l3 4 3-4h17v32H35l-3 4-3-4H12z" fill="#fff"/>
+  <path d="M32 23v22M18 25h8m-8 7h8m-8 7h8m12-14h8m-8 7h8m-8 7h8" fill="none" stroke="#002e50" stroke-width="3"/>
+</svg>
