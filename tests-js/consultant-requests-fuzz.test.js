@@ -3,8 +3,33 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fc = require('fast-check');
 const { fuzzConfig } = require('./helpers/fuzz-config.cjs');
-const { request, recoverAutoTurn } = require('../python/app/static/consultant-requests.js');
+const { request, recoverAutoTurn, isSnapshot, hasSavedDraft, hasDocument, saveOnce } =
+  require('../python/app/static/consultant-requests.js');
 const fuzz = fuzzConfig({ defaultSeed: 20261219 });
+
+test('arbitrary document checkpoints never cause an ambiguous write to be repeated', async () => {
+  const target = { kind: 'assignment', item_id: 'a-1' };
+  await fc.assert(fc.asyncProperty(fc.jsonValue(), async view => {
+    let writes = 0, reads = 0;
+    assert.equal(typeof isSnapshot(view, 'documents'), 'boolean');
+    assert.equal(typeof hasSavedDraft(view, 'plan'), 'boolean');
+    assert.equal(typeof hasSavedDraft(view, 'design'), 'boolean');
+    try {
+      const saved = await saveOnce({
+        write: async () => { writes++; const error = new Error('Lost response'); error.ambiguous = true; throw error; },
+        read: async () => { reads++; return view; },
+        isSaved: value => hasDocument(value, target, ['doc-existing']),
+      });
+      assert.equal(saved.busy, false);
+      assert.ok(isSnapshot(saved, 'documents'));
+      assert.ok(saved.documents.some(d => d.id !== 'doc-existing' && d.kind === target.kind && d.item_id === target.item_id));
+    } catch (error) {
+      assert.equal(error.message, 'Lost response');
+    }
+    assert.equal(writes, 1);
+    assert.equal(reads, 1);
+  }), fuzz);
+});
 
 test('arbitrary JSON response bodies are accepted only as API objects/arrays and never retried', async () => {
   await fc.assert(fc.asyncProperty(fc.jsonValue(), async body => {

@@ -163,6 +163,14 @@ A JSON 502 can describe a provider or response-validation error; an HTML 502
 can come from a gateway. `ERR_NETWORK_CHANGED` is a browser connection failure,
 not evidence of a particular provider failure or timeout.
 
+The **Plan and documents** stage also resumes from saved checkpoints. It keeps
+existing plans, designs and drafts (including instructor edits and approvals),
+and writes only missing document targets. A lost generation response is checked
+with one read-only GET; the browser never automatically repeats that write.
+Use **Plan → Continue plan and documents** after the connection is stable and any
+server work has finished. Explicit per-item redraft controls are still available
+when replacing saved work is intentional.
+
 **Deleting data.** "Delete this course" removes a course and everything made
 from it; "Delete all my courses and saved AI keys" removes everything stored
 for the person. An account can hold up to 25 courses. Replacing a course

@@ -772,35 +772,68 @@
   /** Part 2: draft the plan and write documents from the changes the instructor accepted. */
   async function quickDocuments() {
     requireAi();
-    const ws = () => `/mentor/api/workspaces/${state.workspace.id}`;
+    const workspaceId = state.workspace.id;
+    const ws = () => `/mentor/api/workspaces/${workspaceId}`;
     startJob('Plan and documents', ['Draft the improvement plan and the course design', 'Write revised documents (as drafts)']);
+    const signal = state.job.controller.signal;
+    const readSaved = async kind => {
+      const view = await api(ws() + '/' + kind);
+      if (!ConsultantRequests.isSnapshot(view, kind)) {
+        throw new Error('The saved ' + kind + ' could not be read safely. Reload before continuing.');
+      }
+      if (view.busy) throw new Error('The server is still working on this course. Wait for it to finish before continuing.');
+      return view;
+    };
+    const draftMissing = async kind => {
+      const saved = await readSaved(kind);
+      if (ConsultantRequests.hasSavedDraft(saved, kind)) return saved;
+      status(`Drafting the ${kind === 'plan' ? 'improvement plan' : 'course design'}…`);
+      return ConsultantRequests.saveOnce({
+        signal,
+        write: () => api(ws() + '/' + kind + '/draft', { method: 'POST', json: { provider: state.provider } }),
+        read: () => api(ws() + '/' + kind),
+        isSaved: view => ConsultantRequests.hasSavedDraft(view, kind),
+      });
+    };
     try {
-      jobStep(0);
-      status('Drafting the improvement plan…');
-      state.plan = await api(ws() + '/plan/draft', { method: 'POST', json: { provider: state.provider } });
-      status('Drafting the course design…');
-      state.design = await api(ws() + '/design/draft', { method: 'POST', json: { provider: state.provider } });
+      jobStep(0, 'Checking saved work; existing plans and designs will be kept.');
+      state.plan = await draftMissing('plan');
+      state.design = await draftMissing('design');
       // The syllabus, then assessments touched by accepted changes, with rubrics.
-      const docs = await api(ws() + '/documents');
+      const docs = await readSaved('documents');
+      state.docs = docs;
       const have = new Set(docs.documents.map(d => `${d.kind}:${d.item_id || ''}`));
       const wanted = docs.targets.filter(t => t.kind === 'syllabus' || t.proposals.length).slice(0, 13)
         .filter(t => !have.has(`${t.kind}:${t.item_id || ''}`));
       for (const [index, target] of wanted.entries()) {
+        if (ConsultantRequests.hasDocument(state.docs, target)) continue;
         jobStep(1, `${index + 1} of ${wanted.length}: ${target.title}`);
         status(`Writing ${target.title} (${index + 1} of ${wanted.length})…`);
-        state.docs = await api(ws() + '/documents/generate', { method: 'POST',
-          json: { provider: state.provider, kind: target.kind, item_id: target.item_id } });
+        const previousIds = state.docs.documents.map(d => d.id);
+        state.docs = await ConsultantRequests.saveOnce({
+          signal,
+          write: () => api(ws() + '/documents/generate', { method: 'POST',
+            json: { provider: state.provider, kind: target.kind, item_id: target.item_id } }),
+          read: () => api(ws() + '/documents'),
+          isSaved: view => ConsultantRequests.hasDocument(view, target, previousIds),
+        });
       }
-      jobStep(1, wanted.length ? `${wanted.length} written` : 'already written');
+      jobStep(1, wanted.length ? 'Drafts saved; existing documents kept.' : 'Already written; saved documents kept.');
       endJob('Finished');
     } catch (error) {
+      if (error.name === 'AbortError') error = new Error(CANCELLED);
+      if (error.message !== CANCELLED) {
+        error.message += error.recoveryBusy
+          ? ' The server is still working on this step; wait for it to finish.'
+          : error.recoveryReadFailed ? ' Saved progress could not be checked while the connection was interrupted.' : '';
+        error.message += ' Saved plans, designs and drafts are kept. Once the connection is stable, open Plan and choose Continue plan and documents.';
+      }
       endJob(error.message === CANCELLED ? 'Cancelled' : 'Stopped', error);
       throw error;
     }
     state.quickPending = false;
     renderPlanCount();
     selectTab('docs'); // its own loader is skipped while this task runs, so load here
-    state.docs = await api(ws() + '/documents');
     renderDocuments();
   }
   $('cc-quick').addEventListener('click', async () => {
@@ -1174,6 +1207,8 @@
     const acceptedCount = state.plan.proposals.filter(p => p.status === 'accepted').length;
     $('cc-accept-all').hidden = !waiting;
     $('cc-quick-continue').hidden = !acceptedCount;
+    $('cc-quick-continue').textContent = ConsultantRequests.hasSavedDraft(state.plan, 'plan')
+      ? 'Continue plan and documents' : 'Have AI draft the plan and documents';
     $('cc-decide-note').textContent = waiting
       ? `${waiting} proposed change${waiting === 1 ? '' : 's'} waiting for your decision. Nothing is used until you accept it.`
       : (acceptedCount ? 'Every proposed change has a decision.' : '');

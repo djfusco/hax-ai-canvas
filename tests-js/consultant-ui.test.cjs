@@ -184,6 +184,142 @@ async function prepareQuickCourse(page) {
   await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
 }
 
+async function documentCheckpoints(page, { missingPlanning = false, loseBeforeSave = false, busyOnLoss = false } = {}) {
+  const emptyPlan = { version: 1, vision: '', outcomes: [], ai_policy: '', open_questions: [], drafted_at: null, edited_at: null };
+  const emptyDesign = { version: 1, big_ideas: [], understandings: [], overarching_questions: [], topical_questions: [],
+    knowledge: [], skills: [], misunderstandings: [], evidence: [], drafted_at: null, edited_at: null };
+  const savedPlan = { ...emptyPlan, vision: 'Instructor-edited plan: keep this.',
+    edited_at: '2026-12-18T00:00:00Z' };
+  const savedDesign = { ...emptyDesign, knowledge: ['Instructor design: keep this.'],
+    edited_at: '2026-12-18T00:00:00Z' };
+  const doc = (id, kind, item_id, status = 'draft') => ({ id, kind, item_id, status,
+    title: `${kind} ${item_id || ''}`, html: `<p>${id}: saved content.</p>`, summary: 'Saved fixture.',
+    applied_proposals: [], created_at: '2026-12-18T00:00:00Z', updated_at: null });
+  const state = {
+    busy: false, plan: missingPlanning ? emptyPlan : savedPlan,
+    design: missingPlanning ? emptyDesign : savedDesign,
+    documents: [doc('doc-1', 'page', 'existing-page', 'approved')],
+    calls: { plan: 0, design: 0, documents: [] }, dropped: false,
+  };
+  const targets = [
+    { kind: 'syllabus', item_id: null, title: 'Syllabus', proposals: [] },
+    { kind: 'page', item_id: 'existing-page', title: 'Existing page', proposals: ['p-1'] },
+    { kind: 'page', item_id: 'missing-page', title: 'Missing page', proposals: ['p-1'] },
+  ];
+  const planView = () => ({ busy: state.busy, plan: state.plan, consulted: true, manual: [], proposals: [{
+    id: 'p-1', topic: 'assessment', title: 'Accepted instructor change', change: 'Clarify the page.',
+    rationale: 'Make expectations clear.', principle: 'Clarity', effort: 'small', ai_dimension: 'none', status: 'accepted',
+  }] });
+  const designView = () => ({ busy: state.busy, design: state.design, consulted: true,
+    stem: 'Students will understand that', evidence_kinds: {}, graded: [] });
+  const docsView = () => ({ busy: state.busy, documents: state.documents, targets, items: [] });
+  await page.route('**/plan', route => route.fulfill({ json: planView() }));
+  await page.route('**/design', route => route.fulfill({ json: designView() }));
+  await page.route('**/documents', route => route.fulfill({ json: docsView() }));
+  await page.route('**/plan/draft', async route => {
+    state.calls.plan++;
+    state.plan = savedPlan;
+    await route.abort('internetdisconnected'); // result is saved; only the response is lost
+  });
+  await page.route('**/design/draft', async route => {
+    state.calls.design++;
+    state.design = savedDesign;
+    await route.abort('internetdisconnected');
+  });
+  await page.route('**/documents/generate', async route => {
+    const { kind, item_id } = route.request().postDataJSON();
+    state.calls.documents.push(`${kind}:${item_id || ''}`);
+    if (!state.dropped && loseBeforeSave) {
+      state.dropped = true;
+      state.busy = busyOnLoss;
+      await route.abort('internetdisconnected');
+      return;
+    }
+    state.documents = [...state.documents, doc(`doc-${state.documents.length + 1}`, kind, item_id)];
+    if (!state.dropped) {
+      state.dropped = true;
+      await route.abort('internetdisconnected');
+    } else await route.fulfill({ json: docsView() });
+  });
+  return state;
+}
+
+test('Plan and documents recovers a saved draft and preserves existing plans, designs and approvals',
+  { skip: !playwright, timeout: 90000 }, async () => {
+    const app = await startApp(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-document-recovery-')));
+    let browser;
+    try {
+      browser = await playwright.chromium.launch();
+      const page = await browser.newPage();
+      await prepareQuickCourse(page);
+      const saved = await documentCheckpoints(page);
+      const original = JSON.stringify({ plan: saved.plan, design: saved.design, approved: saved.documents[0] });
+      await page.click('#tab-plan');
+      await page.locator('#cc-quick-continue').waitFor({ state: 'visible' });
+      assert.match(await page.textContent('#cc-quick-continue'), /Continue plan and documents/);
+      await page.click('#cc-quick-continue');
+      await page.waitForFunction(() => document.querySelector('#cc-status').textContent.startsWith('Drafts are ready'));
+      assert.deepEqual(saved.calls, { plan: 0, design: 0, documents: ['syllabus:', 'page:missing-page'] });
+      assert.equal(saved.documents.length, 3, 'lost response must not duplicate the saved syllabus');
+      assert.equal(JSON.stringify({ plan: saved.plan, design: saved.design, approved: saved.documents[0] }), original);
+      assert.equal(await page.locator('.cc-document').count(), 3);
+      assert.equal(await page.locator('.cc-document .cc-tag:has-text("Approved")').count(), 1);
+      assert.equal(await page.locator('.cc-document .cc-tag:has-text("Draft")').count(), 2);
+      await page.click('#tab-plan');
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      await page.click('#cc-quick-continue');
+      await page.waitForFunction(() => document.querySelector('#cc-status').textContent.startsWith('Drafts are ready'));
+      assert.equal(saved.calls.documents.length, 2, 'a second run does no AI work when targets are already saved');
+    } finally {
+      if (browser) await browser.close();
+      app.kill();
+    }
+  });
+
+test('Plan and documents resumes only missing work after a lost unsaved or still-running document request',
+  { skip: !playwright, timeout: 90000 }, async () => {
+    const app = await startApp(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-document-resume-')));
+    let browser;
+    try {
+      browser = await playwright.chromium.launch();
+      for (const busyOnLoss of [false, true]) {
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        await prepareQuickCourse(page);
+        const saved = await documentCheckpoints(page, { missingPlanning: true, loseBeforeSave: true, busyOnLoss });
+        await page.click('#tab-plan');
+        await page.locator('#cc-quick-continue').waitFor({ state: 'visible' });
+        await page.click('#cc-quick-continue');
+        await page.waitForFunction(() => document.querySelector('#cc-progress-time').textContent.startsWith('Stopped'));
+        assert.deepEqual(saved.calls, { plan: 1, design: 1, documents: ['syllabus:'] },
+          'saved plan/design response loss must not duplicate their AI writes');
+        assert.match(await page.textContent('#cc-error'), /Saved plans, designs and drafts are kept/);
+        assert.equal(saved.documents.length, 1);
+        if (busyOnLoss) {
+          assert.match(await page.textContent('#cc-error'), /server is still working/);
+          await page.click('#cc-quick-continue');
+          await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+          assert.equal(saved.calls.documents.length, 1, 'an active server lease blocks new work');
+        }
+        saved.busy = false;
+        await page.click('#tab-course');
+        await page.click('#tab-plan');
+        await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+        await page.click('#cc-quick-continue');
+        await page.waitForFunction(() => document.querySelector('#cc-status').textContent.startsWith('Drafts are ready'));
+        assert.deepEqual(saved.calls, { plan: 1, design: 1,
+          documents: ['syllabus:', 'syllabus:', 'page:missing-page'] },
+        'only explicit resume repeats the previously unsaved target, never the saved plan/design');
+        assert.equal(saved.documents.length, 3);
+        assert.equal(saved.documents[0].status, 'approved');
+        await context.close();
+      }
+    } finally {
+      if (browser) await browser.close();
+      app.kill();
+    }
+  });
+
 test('Quick AI recovers a saved turn after a lost response without repeating the topic',
   { skip: !playwright, timeout: 90000 }, async () => {
     const app = await startApp(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-quick-recovery-')));
