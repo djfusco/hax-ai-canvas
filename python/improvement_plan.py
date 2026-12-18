@@ -87,6 +87,31 @@ def accept_all(consult_state):
     return state
 
 
+def choose(consult_state, accepted_ids):
+    """The instructor's choice of changes in one step: the ticked ones are accepted.
+
+    A change left unticked is rejected if it was undecided or accepted. One the instructor
+    already set aside ("deferred" or rejected) stays as it was. Recorded as the instructor's.
+    """
+    if not isinstance(accepted_ids, list) or not all(isinstance(i, str) for i in accepted_ids):
+        raise PlanError("Choose the changes to use.")
+    state = deepcopy(consult_state or {})
+    known = {p["id"] for p in state.get("proposals", [])}
+    wanted = set(accepted_ids)
+    if not wanted <= known:
+        raise PlanError("One of those proposed changes no longer exists. Reload and choose again.")
+    for proposal in state.get("proposals", []):
+        if proposal["id"] in wanted:
+            status = "accepted"
+        elif proposal["status"] in ("proposed", "accepted"):
+            status = "rejected"
+        else:
+            continue
+        if proposal["status"] != status:
+            proposal.update(status=status, decided_by="instructor", decided_at=_now())
+    return state
+
+
 def accepted(consult_state):
     return [p for p in (consult_state or {}).get("proposals", []) if p["status"] == "accepted"]
 

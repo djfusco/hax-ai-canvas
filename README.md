@@ -36,18 +36,24 @@ Design: [`docs/superpowers/specs/2026-11-09-course-consultant.md`](docs/superpow
    instructor can jump). It asks before advising, then offers two or three
    options with trade-offs, citing the course itself and a named principle.
    Returning instructors see where they left off.
-5. **Plan.** Accept, edit, defer or reject each proposed change. AI drafts the
-   Course Improvement Plan (vision, revised outcomes, student AI policy, open
-   questions) from the consultation and the accepted changes; the instructor
-   edits it and downloads it as Word or HTML.
+5. **Choose the changes.** Each proposed change is one line with a tick-box,
+   ticked by default; opening a line shows the detail and lets the instructor
+   edit its wording. One button, "Continue with the ticked changes", accepts
+   the ticked ones and has AI draft the Course Improvement Plan (vision,
+   revised outcomes, student AI policy, open questions), the course design and
+   the revised documents. The plan and the design can be read or edited under
+   "Plan and course design (optional)".
 6. **Revised documents.** Generate a revised syllabus, assignments and
-   rubrics that carry out the accepted changes; preview, edit and approve
-   each, **ask for changes** in plain language, or **rewrite** from the latest
+   rubrics that carry out the accepted changes. Each document is one line with
+   a tick-box; one button, "Continue with the ticked documents", puts the
+   ticked ones in the course. Opening a document shows it and its tools:
+   **ask for changes** in plain language, or **rewrite** from the latest
    plan. Compare any revision with the original (before/after), restore
    earlier versions (the plan and each document keep their last ten), revise
    any page, or apply one instruction to many pages at once. A **course AI
    tutor kit** (system prompt, guardrails, sample questions) can be generated
-   too. Download approved documents as Word + HTML (with the plan), or as a
+   too. Every download and preview is gathered in step 5 under "Other
+   options"; there, download the documents in use as Word + HTML (with the plan), or as a
    **Canvas import file (.imscc)**: pages, assignments (points, due dates,
    settings) and rubrics arrive as new, unpublished "(revised)" items in one
    module, and nothing already in the course changes.
@@ -144,9 +150,9 @@ than text (`python/page_audit.py`).
 **Quick AI version.** Instead of talking it through, the instructor can have
 the AI work through every consultation topic from the course evidence
 (assumptions marked) and propose changes. It decides nothing: the instructor
-accepts the changes they want (one by one, or all at once after reading
-them), and the AI then drafts the plan and writes revised documents as
-drafts for the instructor to approve.
+unticks any change they do not want and continues, and the AI then drafts
+the plan and writes revised documents as drafts; the instructor unticks any
+document they do not want before building the course.
 
 **What it cannot do for you.** Course Consultant revises pages, assignments
 and documents that already exist. It cannot add an assignment, split or
@@ -273,6 +279,7 @@ cannot outlive the hosting platform's request limit.
 | `POST /consult` with `mode: auto` / `advance` | Quick AI version advisor turn / move on to the next topic |
 | `POST /consult/proposals/accept-all` | The instructor accepts every undecided proposal |
 | `POST /documents/approve-all` | The instructor approves every draft document |
+| `POST /consult/proposals/choose` (`accepted: [ids]`), `POST /documents/choose` (`approved: [ids]`) | The instructor's ticked choices, saved in one step |
 | `GET/PUT /design`, `POST /design/draft` | Course design, its check against the design standards, and an AI draft |
 | `DELETE /mentor/api/workspaces/<id>`, `DELETE /mentor/api/account` (`{"confirm": "DELETE"}`) | Delete a course; delete everything stored for the person |
 | `POST /documents/<id>/revise` | Revise a document from an instruction |

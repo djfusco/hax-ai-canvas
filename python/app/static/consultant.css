@@ -140,7 +140,17 @@
 .cc-status-rejected { opacity: .65; }
 .cc-plan { margin-top: 16px; }
 .cc-plan textarea { margin-bottom: 4px; }
-.cc-document { margin-top: 16px; }
+.cc-document { margin-top: 0; }
+/* One row per choice: a tick-box, and a line that opens to show the detail. */
+.cc-pick-row { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start;
+  padding: 10px 0; border-top: 1px solid var(--cc-line); }
+.cc-pick-row:first-child { border-top: 0; }
+.cc-pick-row > .cc-pick { width: 20px; height: 20px; margin: 3px 0 0; }
+.cc-pick-row > details { min-width: 0; margin: 0; }
+.cc-pick-row > details > summary { cursor: pointer; }
+.cc-pick-body { padding-top: 8px; }
+.cc-more { margin-top: 24px; border-top: 1px solid var(--cc-line); padding-top: 12px; }
+.cc-more > summary { cursor: pointer; color: var(--cc-muted); }
 .cc-doc-frame { width: 100%; height: 360px; border: 1px solid var(--cc-line); border-radius: 8px; background: #fff; }
 @media (prefers-color-scheme: dark) { .cc-doc-frame { background: #1d2129; } }
 .cc-code { font-family: ui-monospace, monospace; font-size: .85em; }

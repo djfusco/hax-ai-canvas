@@ -421,6 +421,28 @@ def approve_all(documents):
     return documents
 
 
+def choose(documents, approved_ids):
+    """The instructor's choice of documents in one step: the ticked ones are approved (used in the
+    course), every other one goes back to draft (kept, not used)."""
+    if not isinstance(approved_ids, list) or not all(isinstance(i, str) for i in approved_ids):
+        raise DocumentError("Choose the documents to use.")
+    documents = deepcopy(documents or [])
+    wanted = set(approved_ids)
+    if not wanted <= {d["id"] for d in documents}:
+        raise DocumentError("One of those documents no longer exists. Reload and choose again.")
+    for document in documents:
+        status = "approved" if document["id"] in wanted else "draft"
+        if document.get("status") != status:
+            document.update(status=status, updated_at=_now())
+            document.pop("auto", None)
+        # Remembered so a document the instructor left out is not offered as ticked again.
+        if status == "draft":
+            document["set_aside"] = True
+        else:
+            document.pop("set_aside", None)
+    return documents
+
+
 def original_html(document, model):
     """The course's original text for what a document revises (None if it is new)."""
     if document["kind"] == "syllabus":

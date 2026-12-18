@@ -86,7 +86,11 @@ with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as z:
       await page.click('#cc-slim-import');
       await page.locator('#cc-course').waitFor({ state: 'visible' });
       const [preview] = await Promise.all([page.context().waitForEvent('page'),
-        page.click('#cc-course .cc-hax-preview')]);
+        (async () => {
+          await page.click('#tab-build');
+          await page.locator('#cc-build-other-options > summary').click();
+          await page.click('#view-build .cc-hax-preview');
+        })()]);
       await preview.waitForURL(/\/mentor\/hax\/[^/]+\/$/);
       const url = preview.url();
       assert.equal(await preview.evaluate(() => window.opener), null);

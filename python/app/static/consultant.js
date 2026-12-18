@@ -401,7 +401,6 @@
     state.map = course ? await api(`/mentor/api/workspaces/${state.workspace.id}/course-map`) : null;
     state.consult = await api(`/mentor/api/workspaces/${state.workspace.id}/consult`);
     if (course) renderCourse();
-    if (course) $('cc-preview-course').href = `/mentor/api/workspaces/${state.workspace.id}/site/index.html`;
     // Reveal only after rendering, so the panel never shows half-filled.
     $('cc-intake').hidden = Boolean(course);
     $('cc-course').hidden = !course;
@@ -846,32 +845,24 @@
       + 'to accept, and it drafts the plan and documents for you to review. It takes a few minutes; progress shows at '
       + 'the top of the page, where you can cancel.\n\n' + cost, 'Start quick AI version')) return;
     run('Starting the quick AI version…', quickVersion,
-      'The advisor has finished. Review its proposed changes below, accept the ones you want, then have it write the plan and documents.');
+      'The advisor has finished. Untick any change you do not want, then continue.');
   });
-  $('cc-accept-all').addEventListener('click', async () => {
-    const open = state.plan.proposals.filter(p => p.status === 'proposed').length;
-    if (!await confirmAction(`Accept all ${open} proposed change${open === 1 ? '' : 's'}? You can still undo, edit or reject each one.`, 'Accept all proposed changes')) return;
-    run('Accepting…', async () => {
-      state.plan = await api(base() + '/consult/proposals/accept-all', { method: 'POST', json: {} });
+  // One step for the instructor's choice: save which changes are ticked, then draft from them.
+  $('cc-quick-continue').addEventListener('click', async () => {
+    if (state.busy) { showError('Something is still running. Wait for it to finish, or cancel it at the top of the page.'); return; }
+    const accepted = [...$('cc-proposals').querySelectorAll('.cc-pick:checked')].map(input => input.dataset.id);
+    if (!accepted.length) { showError('Tick at least one change to continue.'); return; }
+    run('Saving your choices…', async () => {
+      state.plan = await api(base() + '/consult/proposals/choose', { method: 'POST', json: { accepted } });
+      state.picks = {};
       if (state.consult && state.consult.state) state.consult.state.proposals = state.plan.proposals;
       renderPlan();
       renderPlanCount();
-    }, 'All proposed changes accepted.');
+      requireAi();
+      await quickDocuments();
+    }, 'Drafts are ready. Untick any document you do not want used, then continue.');
   });
-  $('cc-quick-continue').addEventListener('click', async () => {
-    if (!aiReady()) { requireAiPrompt(); return; }
-    if (state.busy) { showError('Something is still running. Wait for it to finish, or cancel it at the top of the page.'); return; }
-    run('Drafting the plan and documents…', quickDocuments,
-      'Drafts are ready. Read each document, ask for changes if you like, and approve the ones you want in the course.');
-  });
-  $('cc-approve-all').addEventListener('click', async () => {
-    const drafts = state.docs.documents.filter(d => d.status !== 'approved').length;
-    if (!await confirmAction(`Approve all ${drafts} draft document${drafts === 1 ? '' : 's'}? Approved documents replace the originals in the course site.`, 'Approve all drafts')) return;
-    run('Approving…', async () => {
-      state.docs = await api(base() + '/documents/approve-all', { method: 'POST', json: {} });
-      renderDocuments();
-    }, 'All drafts approved.');
-  });
+
 
   // ── course map ───────────────────────────────────────────────────────────
 
@@ -1157,13 +1148,21 @@
     });
   }
 
+  // A change is one row: a tick-box (use it or not) and a line that opens to show the detail.
   function proposalCard(p, topics) {
-    const card = el('article', { class: 'cc-card cc-proposal cc-status-' + p.status });
+    const picks = (state.picks ||= {});
+    const pick = el('input', { type: 'checkbox', class: 'cc-pick', 'data-id': p.id, 'aria-label': `Use this change: ${p.title}`,
+      checked: p.id in picks ? picks[p.id] : (p.status === 'accepted' || p.status === 'proposed') });
+    pick.addEventListener('change', () => { picks[p.id] = pick.checked; });
+    const body = el('div', { class: 'cc-pick-body' });
+    const tag = { accepted: ['Accepted', ' good'], rejected: ['Not used', ''], deferred: ['Set aside', ''] }[p.status];
+    const card = el('details', { class: 'cc-proposal cc-status-' + p.status },
+      el('summary', {}, el('strong', { text: p.title }), ' ',
+        tag ? el('span', { class: 'cc-tag' + tag[1], text: tag[0] }) : null, ' ',
+        p.manual_work && p.manual_work !== 'none' ? el('span', { class: 'cc-tag warn', text: 'Needs hand-work in Canvas' }) : null),
+      body);
     const view = () => {
-      card.replaceChildren(
-        el('div', { class: 'cc-head' }, el('h3', { text: p.title }),
-          el('span', {}, p.decided_by === 'ai' ? el('span', { class: 'cc-tag ai', text: 'AI-decided' }) : null, ' ',
-            el('span', { class: 'cc-tag' + (p.status === 'accepted' ? ' good' : ''), text: STATUS_LABELS[p.status] }))),
+      body.replaceChildren(
         el('p', { class: 'cc-muted' }, topics[p.topic] || p.topic, ' · ', `${p.effort} effort`,
           p.ai_dimension !== 'none' ? ` · ${AI_DIMENSIONS[p.ai_dimension]}` : ''),
         el('p', { text: p.change }),
@@ -1172,11 +1171,7 @@
         el('dl', {}, el('dt', { text: 'Why' }), el('dd', { text: p.rationale }),
           el('dt', { text: 'Principle' }), el('dd', { text: p.principle })),
         el('div', { class: 'cc-row' },
-          p.status !== 'accepted' ? el('button', { type: 'button', class: 'cc-btn', text: 'Accept', onclick: () => decide(p.id, 'accepted') }) : null,
-          p.status !== 'deferred' ? el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Later', onclick: () => decide(p.id, 'deferred') }) : null,
-          p.status !== 'rejected' ? el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Reject', onclick: () => decide(p.id, 'rejected') }) : null,
-          p.status !== 'proposed' ? el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Undo', onclick: () => decide(p.id, 'proposed') }) : null,
-          el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Edit', onclick: edit })));
+          el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Edit wording', onclick: edit })));
     };
     const edit = () => {
       const title = el('input', { value: p.title, maxlength: 200, 'aria-label': 'Title' });
@@ -1184,7 +1179,7 @@
       change.value = p.change;
       const rationale = el('textarea', { rows: 2, maxlength: 2000, 'aria-label': 'Why' });
       rationale.value = p.rationale;
-      card.replaceChildren(el('label', { text: 'Title' }), title, el('label', { text: 'Change' }), change,
+      body.replaceChildren(el('label', { text: 'Title' }), title, el('label', { text: 'Change' }), change,
         el('label', { text: 'Why' }), rationale,
         el('div', { class: 'cc-row' },
           el('button', { type: 'button', class: 'cc-btn', text: 'Save and accept', onclick: () =>
@@ -1193,7 +1188,7 @@
       title.focus();
     };
     view();
-    return card;
+    return el('div', { class: 'cc-pick-row' }, pick, card);
   }
 
   const MANUAL_WORK = {
@@ -1206,13 +1201,12 @@
     if (!state.plan) return;
     const waiting = state.plan.proposals.filter(p => p.status === 'proposed').length;
     const acceptedCount = state.plan.proposals.filter(p => p.status === 'accepted').length;
-    $('cc-accept-all').hidden = !waiting;
-    $('cc-quick-continue').hidden = !acceptedCount;
+    $('cc-quick-continue').hidden = !state.plan.proposals.length;
     $('cc-quick-continue').textContent = ConsultantRequests.hasSavedDraft(state.plan, 'plan')
-      ? 'Continue plan and documents' : 'Have AI draft the plan and documents';
+      ? 'Continue drafting the plan and documents' : 'Continue with the ticked changes';
     $('cc-decide-note').textContent = waiting
-      ? `${waiting} proposed change${waiting === 1 ? '' : 's'} waiting for your decision. Nothing is used until you accept it.`
-      : (acceptedCount ? 'Every proposed change has a decision.' : '');
+      ? `${plural(waiting, 'new proposed change')}. Ticked changes are used when you continue; nothing is used before that.`
+      : (acceptedCount ? `${plural(acceptedCount, 'change')} in use. Change the ticks and continue again to update them.` : '');
     const topics = Object.fromEntries((state.consult ? state.consult.topics : []).map(t => [t.id, t.label]));
     const order = { proposed: 0, accepted: 1, deferred: 2, rejected: 3 };
     const list = [...state.plan.proposals].sort((a, b) => order[a.status] - order[b.status]);
@@ -1233,8 +1227,6 @@
     $('cc-plan-history-row').hidden = !history.length;
     $('cc-plan-history').replaceChildren(...history.map((v, index) => el('option', { value: String(index),
       text: `${new Date(v.at).toLocaleString()}: ${(v.vision || '').slice(0, 60) || 'earlier version'}` })).reverse());
-    $('cc-plan-word').href = base() + '/plan/export?format=docx';
-    $('cc-plan-html').href = base() + '/plan/export?format=html';
   }
 
   $('cc-plan-draft').addEventListener('click', () => run('Drafting the plan… this can take a minute', async () => {
@@ -1276,24 +1268,27 @@
         : `${kinds[t.kind]}: ${t.title.replace(/^Rubric: /, '')}`)
         + (t.proposals.length ? ` (applies ${plural(t.proposals.length, 'accepted change')})` : '') })));
     $('cc-generate').disabled = !view.targets.length;
-    const approved = view.documents.filter(d => d.status === 'approved').length;
-    $('cc-approve-all').hidden = approved === view.documents.length;
-    $('cc-docs-zip').setAttribute('aria-disabled', String(!approved));
-    $('cc-docs-zip').classList.toggle('cc-disabled', !approved);
-    $('cc-docs-zip').href = base() + '/documents/export';
-    $('cc-docs-imscc').setAttribute('aria-disabled', String(!approved));
-    $('cc-docs-imscc').classList.toggle('cc-disabled', !approved);
-    $('cc-docs-imscc').href = base() + '/documents/export?format=imscc&scope=revised';
+    $('cc-docs-next').textContent = view.documents.length ? 'Continue with the ticked documents →' : 'Next: build the course →';
     const checked = new Set([...$('cc-bulk-items').querySelectorAll('input:checked')].map(i => i.value));
     $('cc-bulk-items').replaceChildren(...view.items.map(item => el('label', {},
       el('input', { type: 'checkbox', value: item.id, checked: checked.has(item.id) }), ` ${item.title} `,
       el('span', { class: 'cc-tag', text: item.kind }))));
     $('cc-documents').replaceChildren(...(view.documents.length ? [...view.documents].reverse().map(documentCard)
-      : [el('p', { class: 'cc-banner', text: 'No documents yet. Accept changes in the plan, then write a revised syllabus, assignment or rubric.' })]));
+      : [el('p', { class: 'cc-banner', text: 'No revised documents yet. They are written when you continue from step 3. You can build the course without them.' })]));
   }
 
+  // A document is one row: a tick-box (use it in the course or not) and a line that opens to show it.
   function documentCard(d) {
-    const card = el('article', { class: 'cc-card cc-document' });
+    const picks = (state.docPicks ||= {});
+    const pick = el('input', { type: 'checkbox', class: 'cc-pick', 'data-id': d.id, 'aria-label': `Use this document: ${d.title}`,
+      checked: d.id in picks ? picks[d.id] : (d.status === 'approved' || !d.set_aside) });
+    pick.addEventListener('change', () => { picks[d.id] = pick.checked; });
+    const card = el('div', { class: 'cc-pick-body' });
+    const box = el('details', { class: 'cc-document' },
+      el('summary', {}, el('strong', { text: d.title }), ' ',
+        el('span', { class: 'cc-tag' + (d.status === 'approved' ? ' good' : ''), text: d.status === 'approved' ? 'In use' : 'Draft' })),
+      card);
+    box.addEventListener('toggle', () => { if (box.open && !card.childNodes.length) preview(); });
     const preview = () => {
       const frame = el('div', { class: 'cc-doc-body' });
       // Server-sanitized HTML is shown in an isolated, script-less frame.
@@ -1303,16 +1298,10 @@
         @media (prefers-color-scheme:dark){body{background:#1d2129;color:#e7eaf0}}</style>${d.html}`;
       frame.append(iframe);
       card.replaceChildren(
-        el('div', { class: 'cc-head' }, el('h2', { text: d.title }),
-          el('span', {}, d.auto ? el('span', { class: 'cc-tag ai', text: 'AI-approved' }) : null, ' ',
-            el('span', { class: 'cc-tag' + (d.status === 'approved' ? ' good' : ''), text: d.status === 'approved' ? 'Approved' : 'Draft' }))),
         d.summary ? el('p', { class: 'cc-muted', text: d.summary }) : null,
         frame,
         askForm(d),
         el('div', { class: 'cc-row' },
-          d.status !== 'approved'
-            ? el('button', { type: 'button', class: 'cc-btn', text: 'Approve', onclick: () => change(d.id, { status: 'approved' }) })
-            : el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Back to draft', onclick: () => change(d.id, { status: 'draft' }) }),
           el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Compare with original', onclick: compareView }),
           (d.versions || []).length ? el('button', { type: 'button', class: 'cc-btn cc-btn-quiet',
             text: `History (${d.versions.length})`, onclick: historyView }) : null,
@@ -1393,8 +1382,10 @@
           el('button', { type: 'button', class: 'cc-btn', text: 'Save', onclick: () => change(d.id, { title: title.value, html: html.value }) }),
           el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Cancel', onclick: preview })));
     };
-    preview();
-    return card;
+    // Re-opened after a change so the reader stays where they were.
+    if ((state.docOpen ||= {})[d.id]) { box.open = true; preview(); }
+    box.addEventListener('toggle', () => { state.docOpen[d.id] = box.open; });
+    return el('div', { class: 'cc-pick-row' }, pick, box);
   }
 
   function askForm(d) {
@@ -1410,7 +1401,7 @@
         state.docs = await api(`${base()}/documents/${d.id}/revise`, { method: 'POST',
           json: { provider: state.provider, instruction: box.value } });
         renderDocuments();
-      }, 'Revised. Review it, then approve it to use it in the course site.');
+      }, 'Revised. Read it; it is used in the course while it stays ticked.');
     });
     return form;
   }
@@ -1423,7 +1414,17 @@
   }
 
   // ── 5. Build the finished course ─────────────────────────────────────────
-  $('cc-docs-next').addEventListener('click', () => selectTab('build'));
+  // One step for the instructor's choice: save which documents are ticked, then go on to build.
+  $('cc-docs-next').addEventListener('click', () => {
+    const documents = (state.docs && state.docs.documents) || [];
+    if (!documents.length) { selectTab('build'); return; }
+    const approved = [...$('cc-documents').querySelectorAll('.cc-pick:checked')].map(input => input.dataset.id);
+    run('Saving your choices…', async () => {
+      state.docs = await api(base() + '/documents/choose', { method: 'POST', json: { approved } });
+      state.docPicks = {};
+      renderDocuments();
+    }).then(saved => { if (saved) selectTab('build'); });
+  });
   $('cc-build-theme').addEventListener('change', event => run('Saving the theme…', async () => {
     await api(base() + '/site-theme', { method: 'PUT', json: { theme: event.target.value } });
     state.build.theme = event.target.value;
@@ -1557,6 +1558,12 @@
     $('cc-build-imscc').href = base() + '/documents/export?format=imscc';
     $('cc-build-zip').href = base() + '/documents/export?format=hax';
     $('cc-build-docs').href = base() + '/documents/export';
+    // Every download lives here, so the plan and the revised documents are offered here too.
+    $('cc-plan-word').href = base() + '/plan/export?format=docx';
+    $('cc-plan-html').href = base() + '/plan/export?format=html';
+    $('cc-docs-imscc').href = base() + '/documents/export?format=imscc&scope=revised';
+    $('cc-docs-imscc').setAttribute('aria-disabled', String(!view.approved_documents));
+    $('cc-docs-imscc').classList.toggle('cc-disabled', !view.approved_documents);
   }
 
   function renderWeeks(blueprint, titles) {
@@ -1647,7 +1654,7 @@
       ? 10000 + (p.week || 0) : 100 * (p.week || 0) + (p.kind === 'week' ? 0 : 1);
     const pages = [...build.pages].sort((a, b) => rank(a) - rank(b));
     $('cc-build-list').replaceChildren(
-      el('p', { class: 'cc-muted', text: `${pages.length} pages written for the course. Course pages that were not rewritten keep their content in the same layout; see them in the preview.` }),
+      el('p', { class: 'cc-muted', text: `${pages.length} pages written for the course. You do not need to review them here: every page can be edited in HAX after you open the course there. Open a page below only if you want to read or change it now.` }),
       ...pages.map(buildPageCard));
   }
 
@@ -1849,14 +1856,12 @@
       json: { provider: state.provider, kind: target.kind, item_id: target.item_id } });
     renderDocuments();
   }));
-  for (const id of ['cc-docs-zip', 'cc-docs-imscc']) {
-    $(id).addEventListener('click', event => {
-      if ($(id).getAttribute('aria-disabled') === 'true') {
-        event.preventDefault();
-        showError('Approve at least one document first.');
-      }
-    });
-  }
+  $('cc-docs-imscc').addEventListener('click', event => {
+    if ($('cc-docs-imscc').getAttribute('aria-disabled') === 'true') {
+      event.preventDefault();
+      showError('No revised documents are in use yet. Tick at least one in step 4 and continue.');
+    }
+  });
 
   // ── start ────────────────────────────────────────────────────────────────
 

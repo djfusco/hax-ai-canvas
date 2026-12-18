@@ -1043,6 +1043,17 @@ def create_mentor_blueprint(root_provider):
             raise ValueError(str(exc)) from None
         return jsonify(plan_view(store().save_consultant_fields(g.owner, workspace_id, consultation=state)))
 
+    @bp.post("/api/workspaces/<workspace_id>/consult/proposals/choose")
+    def choose_proposals(workspace_id):
+        """The instructor's ticked changes, saved in one step (see ``improvement_plan.choose``)."""
+        import improvement_plan as ip
+        workspace = store().get(g.owner, workspace_id)
+        try:
+            state = ip.choose(workspace.get("consultation"), payload().get("accepted"))
+        except ip.PlanError as exc:
+            raise ValueError(str(exc)) from None
+        return jsonify(plan_view(store().save_consultant_fields(g.owner, workspace_id, consultation=state)))
+
     @bp.post("/api/workspaces/<workspace_id>/consult/proposals/accept-all")
     def accept_all_proposals(workspace_id):
         import improvement_plan as ip
@@ -1456,6 +1467,17 @@ def create_mentor_blueprint(root_provider):
     def documents_get(workspace_id):
         return jsonify(documents_view(store().get(g.owner, workspace_id)))
 
+    @bp.post("/api/workspaces/<workspace_id>/documents/choose")
+    def choose_documents(workspace_id):
+        """The instructor's ticked documents, saved in one step (see ``revised_documents.choose``)."""
+        import revised_documents as rd
+        workspace = store().get(g.owner, workspace_id)
+        try:
+            documents = rd.choose(workspace.get("documents"), payload().get("approved"))
+        except rd.DocumentError as exc:
+            raise ValueError(str(exc)) from None
+        return jsonify(documents_view(store().save_consultant_fields(g.owner, workspace_id, documents=documents)))
+
     @bp.post("/api/workspaces/<workspace_id>/documents/approve-all")
     def documents_approve_all(workspace_id):
         """The instructor approves every draft document at once. AI-written documents are always
@@ -1524,6 +1546,9 @@ def create_mentor_blueprint(root_provider):
                                        if hax_elements.has_elements(p["html"]) else p for p in build["pages"]])
         return {"build": build, "busy": bool(workspace.get("consult_busy")),
                 "manual": ip.manual_tasks(workspace.get("consultation")),
+                # The downloads all live on the build screen; some need an approved document.
+                "approved_documents": sum(1 for d in workspace.get("documents") or [] if d.get("status") == "approved"),
+                "plan_written": bool((workspace.get("plan") or {}).get("vision")),
                 "steps": cb.steps(build, model, workspace.get("documents") or []) if build and model else [],
                 "ready": bool(build and model and cb.site_items(build, model, workspace.get("documents") or []) is not None),
                 "item_titles": items, "modes": list(cb.MODES),

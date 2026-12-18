@@ -223,6 +223,7 @@ async function documentCheckpoints(page, { missingPlanning = false, loseBeforeSa
     stem: 'Students will understand that', evidence_kinds: {}, graded: [] });
   const docsView = () => ({ busy: state.busy, documents: state.documents, targets, items: [] });
   await page.route('**/plan', route => route.fulfill({ json: planView() }));
+  await page.route('**/consult/proposals/choose', route => route.fulfill({ json: planView() }));
   await page.route('**/design', route => route.fulfill({ json: designView() }));
   await page.route('**/documents', route => route.fulfill({ json: docsView() }));
   await page.route('**/plan/draft', async route => {
@@ -265,14 +266,14 @@ test('Plan and documents recovers a saved draft and preserves existing plans, de
       const original = JSON.stringify({ plan: saved.plan, design: saved.design, approved: saved.documents[0] });
       await page.click('#tab-plan');
       await page.locator('#cc-quick-continue').waitFor({ state: 'visible' });
-      assert.match(await page.textContent('#cc-quick-continue'), /Continue plan and documents/);
+      assert.match(await page.textContent('#cc-quick-continue'), /Continue drafting the plan and documents/);
       await page.click('#cc-quick-continue');
       await page.waitForFunction(() => document.querySelector('#cc-status').textContent.startsWith('Drafts are ready'));
       assert.deepEqual(saved.calls, { plan: 0, design: 0, documents: ['syllabus:', 'page:missing-page'] });
       assert.equal(saved.documents.length, 3, 'lost response must not duplicate the saved syllabus');
       assert.equal(JSON.stringify({ plan: saved.plan, design: saved.design, approved: saved.documents[0] }), original);
       assert.equal(await page.locator('.cc-document').count(), 3);
-      assert.equal(await page.locator('.cc-document .cc-tag:has-text("Approved")').count(), 1);
+      assert.equal(await page.locator('.cc-document .cc-tag:has-text("In use")').count(), 1);
       assert.equal(await page.locator('.cc-document .cc-tag:has-text("Draft")').count(), 2);
       await page.click('#tab-plan');
       await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
@@ -819,15 +820,22 @@ test('instructor journey: model, export upload, course map, consultation, propos
       await page.click('#tab-plan');
       await page.locator('.cc-proposal').first().waitFor();
       assert.match(await page.locator('#cc-proposals').textContent(), /Add a graded outline before the essay.*AI-resilient assessment/s);
-      await page.click('.cc-proposal button:has-text("Accept")');
+      // The change is ticked by default; its wording is edited behind the opened line.
+      assert.equal(await page.locator('#cc-proposals .cc-pick').first().isChecked(), true);
+      assert.equal(await page.locator('.cc-proposal button').first().isVisible(), false, 'tools stay folded until the change is opened');
+      await page.locator('.cc-proposal > summary').first().click();
+      await page.click('.cc-proposal button:has-text("Edit wording")');
+      await page.click('.cc-proposal button:has-text("Save and accept")');
       await page.locator('.cc-proposal .cc-tag:has-text("Accepted")').waitFor();
       assert.equal(await page.locator('#cc-plan-count').isHidden(), true);
+      await page.click('#cc-plan-details > summary');
       await page.click('#cc-plan-draft');
       await page.waitForFunction(() => document.querySelector('#cc-plan-vision').value.includes('build arguments'));
       await page.fill('#cc-plan-questions', 'Keep the final exam?\nAdd a lab practical?');
       await page.click('#cc-plan-form button[type=submit]');
       await page.waitForFunction(() => document.querySelector('#cc-status').textContent.includes('Plan saved'));
-      const planHtml = await page.evaluate(async () => (await fetch(document.querySelector('#cc-plan-html').href)).text());
+      const planHtml = await page.evaluate(async () => (await fetch(
+        `/mentor/api/workspaces/${document.querySelector('#cc-workspace').value}/plan/export?format=html`)).text());
       assert.match(planHtml, /Add a lab practical\?/);
       assert.match(planHtml, /Add a graded outline before the essay/);
       await shot(page, '4-plan');
@@ -837,14 +845,18 @@ test('instructor journey: model, export upload, course map, consultation, propos
       await page.locator('#cc-target option').first().waitFor({ state: 'attached' });
       assert.match(await page.locator('#cc-target option').first().textContent(), /Revised syllabus \(applies 1 accepted change\)/);
       const existing = await page.locator('.cc-document').count(); // the accessibility fix draft
+      await page.click('#cc-docs-more > summary');
       await page.click('#cc-generate');
       await page.waitForFunction(n => document.querySelectorAll('.cc-document').length === n + 1, existing);
       const newest = page.locator('.cc-document').first(); // newest first
+      await newest.locator('summary').click();
       assert.equal(await newest.frameLocator('.cc-doc-frame').locator('h1').textContent(), 'BIO 101 Syllabus');
-      await newest.locator('button:has-text("Approve")').click();
-      await page.locator('.cc-document').first().locator('.cc-tag:has-text("Approved")').waitFor();
+      await page.click('#cc-docs-next');
+      await page.locator('#view-build').waitFor({ state: 'visible' });
+      await page.click('#tab-docs');
+      await page.locator('.cc-document').first().locator('.cc-tag:has-text("In use")').waitFor();
       const zip = await page.evaluate(async () => {
-        const response = await fetch(document.querySelector('#cc-docs-zip').href);
+        const response = await fetch(document.querySelector('#cc-build-docs').href);
         return { status: response.status, type: response.headers.get('content-type'), size: (await response.arrayBuffer()).byteLength };
       });
       assert.deepEqual([zip.status, zip.type], [200, 'application/zip']);
@@ -1022,21 +1034,16 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     assert.match(await page.textContent('#cc-progress-time'), /^Finished after/);
     assert.equal(await page.locator('.cc-proposal .cc-tag:has-text("Accepted")').count(), 0, 'the AI accepts nothing itself');
     assert.equal(await page.locator('#cc-plan-count').isHidden(), false, 'changes wait for the instructor');
-    assert.equal(await page.locator('#cc-quick-continue').isHidden(), true, 'nothing to write until a change is accepted');
-    await page.click('#cc-accept-all');
-    await acceptDialog(page);
-    await page.locator('.cc-proposal .cc-tag:has-text("Accepted")').first().waitFor();
-    assert.equal(await page.locator('.cc-proposal .cc-tag.ai').count(), 0, 'accepting is the instructor\'s decision');
+    assert.equal(await page.locator('#cc-accept-all, #cc-approve-all, #cc-docs-zip, #cc-preview-course').count(), 0);
+    assert.equal(await page.locator('#cc-proposals .cc-pick:not(:checked)').count(), 0, 'every proposed change starts ticked');
+    assert.match(await page.textContent('#cc-quick-continue'), /Continue with the ticked changes/);
     await page.click('#cc-quick-continue');
     await page.locator('#view-docs').waitFor({ state: 'visible', timeout: 60000 });
     await page.waitForFunction(() => document.querySelector('#cc-status').textContent.includes('Drafts are ready'));
     // AI-written documents are drafts until the instructor approves them.
     await page.locator('.cc-document .cc-tag:has-text("Draft")').first().waitFor();
-    assert.equal(await page.locator('.cc-document .cc-tag:has-text("Approved")').count(), 0);
-    await page.click('#cc-approve-all');
-    await acceptDialog(page);
-    await page.waitForFunction(() => document.querySelector('#cc-status').textContent.includes('All drafts approved'));
-    assert.equal(await page.locator('.cc-document .cc-tag:has-text("Draft")').count(), 0);
+    assert.equal(await page.locator('.cc-document .cc-tag:has-text("In use")').count(), 0);
+    assert.equal(await page.locator('#cc-documents .cc-pick:not(:checked)').count(), 0, 'every draft starts ticked');
     assert.equal(await page.locator('#cc-plan-count').isHidden(), true, 'no undecided changes remain');
     await shot(page, '7-quick-docs');
 
@@ -1044,6 +1051,11 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     // Tab 4 points to step 5, where the course site is previewed and downloaded.
     assert.equal(await page.locator('#view-docs #cc-docs-preview').count(), 0);
     await page.click('#cc-docs-next');
+    await page.locator('#view-build').waitFor({ state: 'visible' });
+    await page.click('#tab-docs');
+    await page.locator('.cc-document .cc-tag:has-text("In use")').first().waitFor();
+    assert.equal(await page.locator('.cc-document .cc-tag:has-text("Draft")').count(), 0, 'continuing puts the ticked drafts in use');
+    await page.click('#tab-build');
     await page.locator('#view-build').waitFor({ state: 'visible' });
     await openBuildOptions(page);
     const [site] = await Promise.all([context.waitForEvent('page'), page.click('#cc-build-preview')]);
@@ -1057,6 +1069,8 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
 
     // Ask for a change to the syllabus; it returns to draft for review.
+    assert.equal(await page.locator('.cc-ask-input').count(), 0, 'document tools stay folded until a document is opened');
+    await page.locator('.cc-document > summary').first().click();
     await page.fill('.cc-ask-input', 'Add my office hours');
     await page.click('.cc-ask button[type=submit]');
     await page.locator('.cc-document .cc-tag:has-text("Draft")').waitFor();
@@ -1078,6 +1092,7 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
 
     // Bulk: revise a page with one instruction.
     const before = await page.locator('.cc-document').count();
+    if (!await page.locator('#cc-docs-more').evaluate(node => node.open)) await page.click('#cc-docs-more > summary');
     await page.click('.cc-bulk summary');
     await page.fill('#cc-bulk-instruction', 'Add a short why-this-matters introduction.');
     await page.check('#cc-bulk-items label:has-text("Welcome") input');
@@ -1088,6 +1103,7 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     await page.click('#tab-build');
     assert.equal(await page.locator('#cc-hax-lite-open').isVisible(), true, 'advanced publishing remains available under Other options');
     assert.equal(await page.locator('#cc-build-open-hax').isDisabled(), true, 'Open in HAX requires a finished build');
+    await openBuildOptions(page);
     await page.click('#cc-share summary');
     await page.click('#cc-share-start');
     await page.locator('#cc-share-on').waitFor({ state: 'visible' });
@@ -1207,6 +1223,7 @@ with zipfile.ZipFile(io.BytesIO(base64.b64decode(sys.stdin.read()))) as z:
     await page.click('#tab-plan');
     // The course design was drafted with the plan, and is checked against the design standards.
     await page.waitForFunction(() => /Activity-oriented/.test(document.querySelector('#cc-design-rating').textContent));
+    if (!await page.locator('#cc-plan-details').evaluate(node => node.open)) await page.click('#cc-plan-details > summary');
     assert.match(await page.inputValue('#cc-design-understandings'), /^a scientific claim is only as strong as its evidence$/);
     assert.match(await page.textContent('#cc-design-checks'), /No graded work asks students to do the subject on a real problem/);
     assert.match(await page.textContent('#cc-design-checks'), /The weekly plan serves the understandings/);
@@ -1217,8 +1234,17 @@ with zipfile.ZipFile(io.BytesIO(base64.b64decode(sys.stdin.read()))) as z:
     await page.waitForFunction(() => document.querySelector('#cc-status').textContent.includes('Design saved'));
     assert.doesNotMatch(await page.textContent('#cc-design-checks'), /No graded work asks students to do the subject/);
     await page.locator('.cc-proposal .cc-tag:has-text("Accepted")').first().waitFor();
-    await page.click('.cc-proposal button:has-text("Reject")');
-    await page.locator('.cc-proposal .cc-tag:has-text("Rejected")').waitFor();
+    // Unticking changes takes effect only on continuing, and at least one change must stay ticked.
+    const ticks = page.locator('#cc-proposals .cc-pick');
+    const total = await ticks.count();
+    await ticks.first().uncheck();
+    await page.click('#cc-quick-continue');
+    if (total === 1) {
+      assert.match(await page.textContent('#cc-error'), /Tick at least one change/);
+    } else {
+      await page.locator('.cc-proposal .cc-tag:has-text("Not used")').first().waitFor({ state: 'attached' });
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+    }
     // The consultation shows the advisor's notes and can continue.
     await page.click('#tab-consult');
     assert.match(await page.locator('#cc-messages').textContent(), /Quick AI version: Purpose and learners/);

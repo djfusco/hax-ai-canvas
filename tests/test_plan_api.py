@@ -128,3 +128,36 @@ class PlanApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChooseTests(unittest.TestCase):
+    """One step for the instructor's choice: the ticked items are used, the rest are not."""
+
+    def test_choosing_changes(self):
+        import improvement_plan as ip
+        state = {"proposals": [{"id": f"p-{n}", "status": status, "title": f"t{n}"} for n, status in
+                               enumerate(["proposed", "proposed", "accepted", "deferred", "rejected"], 1)]}
+        chosen = ip.choose(state, ["p-1", "p-4"])
+        self.assertEqual([p["status"] for p in chosen["proposals"]],
+                         ["accepted", "rejected", "rejected", "accepted", "rejected"])
+        self.assertEqual(chosen["proposals"][0]["decided_by"], "instructor")
+        self.assertNotIn("decided_by", chosen["proposals"][4], "an untouched decision is left alone")
+        self.assertEqual(state["proposals"][0]["status"], "proposed", "the input is not changed")
+        kept = ip.choose({"proposals": [{"id": "p-1", "status": "deferred", "title": "t"}]}, [])
+        self.assertEqual(kept["proposals"][0]["status"], "deferred", "set aside earlier stays set aside")
+        for bad in (["p-9"], "p-1", [1], None):
+            with self.assertRaises(ip.PlanError):
+                ip.choose(state, bad)
+
+    def test_choosing_documents(self):
+        import revised_documents as rd
+        documents = [{"id": "doc-1", "status": "draft", "auto": True}, {"id": "doc-2", "status": "approved"},
+                     {"id": "doc-3", "status": "draft"}]
+        chosen = rd.choose(documents, ["doc-1"])
+        self.assertEqual([d["status"] for d in chosen], ["approved", "draft", "draft"])
+        self.assertNotIn("auto", chosen[0])
+        self.assertNotIn("updated_at", chosen[2], "an unchanged document is not touched")
+        self.assertEqual(documents[0]["status"], "draft", "the input is not changed")
+        for bad in (["doc-9"], "doc-1", None):
+            with self.assertRaises(rd.DocumentError):
+                rd.choose(documents, bad)
