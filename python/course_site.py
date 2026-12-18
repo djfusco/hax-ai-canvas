@@ -171,7 +171,7 @@ def slugs(items):
     result, seen = {}, set()
     for item in items:
         base = re.sub(r"[^a-z0-9]+", "-", (item.get("title") or "").lower()).strip("-")[:60].strip("-")
-        if not base or base == "x":
+        if not base or base in ("x", "preview", "files", "pages"):
             base = "page"
         slug, number = base, 1
         while slug in seen:
@@ -182,7 +182,7 @@ def slugs(items):
     return result
 
 
-def render(title, items, path, stored=None):
+def render(title, items, path, stored=None, *, exported=False):
     """HTML for one preview path ('index.html' or a page location), or None.
 
     This preview runs no JavaScript, so HAX elements are shown in their plain form. ``stored``
@@ -195,20 +195,57 @@ def render(title, items, path, stored=None):
     stored = stored or {}
     from imscc_content import sanitize_import_html
     # Sanitize first: that is where an embedded video becomes a HAX element, which then gets its plain form.
+    file_base = "../files/" if exported else "files/"
     items = [dict(item, html=course_files.resolve(hax_elements.to_plain(sanitize_import_html(item["html"])),
-                                                  stored, "files/")) for item in items]
+                                                  stored, file_base)) for item in items]
     places = locations(items)
-    assets = {"files/" + name for name in stored.values()}
+    assets = {file_base + name for name in stored.values()}
     workspace = {"title": title, "draft": {"items": items}}
     if path in ("", "index.html"):
-        return render_preview(workspace, places, assets)
+        html = render_preview(workspace, places, assets)
+        return _exported_preview(html) if exported else html
     for position, item in enumerate(items):
         if places[item["id"]] == path:
-            return render_preview(workspace, places, assets, position=position)
+            html = render_preview(workspace, places, assets, position=position)
+            return _exported_preview(html) if exported else html
     return None
 
 
-def package(workspace_id, title, items, destination, theme_element=None, files=(), stored=None):
+def _exported_preview(html):
+    """Label downloadable static content honestly; private routes retain their banner/CSP."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html, "html.parser")
+    soup.title.string = soup.title.get_text().removesuffix(" — Private course preview") + " — Course site"
+    banner = soup.select_one(".preview-banner")
+    banner.string = "Course site — offline reading view"
+    for notice in soup.select(".preview-note"):
+        notice.string = "Some linked resources were not retained or require an internet connection."
+    footer = soup.select_one(".preview-footer")
+    footer.string = ("Course content export. Only retained resources are available offline. "
+                     "This is not the HAX editor or a restored Canvas LMS.")
+    return str(soup)
+
+
+def _asset_references(html, available):
+    """Only real ZIP assets a page uses; HAX stages metadata.files, not arbitrary ZIP entries."""
+    from bs4 import BeautifulSoup
+    from urllib.parse import unquote, urlsplit
+    references = set()
+    for node in BeautifulSoup(html, "html.parser").find_all(True):
+        for attr in ("src", "href", "poster", "source"):
+            value = node.get(attr)
+            if not isinstance(value, str):
+                continue
+            path = urlsplit(value)
+            if not path.scheme and not path.netloc:
+                name = unquote(path.path)
+                if name in available:
+                    references.add(name)
+    return sorted(references)
+
+
+def package(workspace_id, title, items, destination, theme_element=None, files=(), stored=None, *,
+            export_settings=None, design=None, build=None, model=None):
     """The downloadable course site: a static HAX site plus an offline plain preview.
 
     Top level: HAX's site shell (index.html, config.js), a HAX-format site.json
@@ -219,15 +256,64 @@ def package(workspace_id, title, items, destination, theme_element=None, files=(
     import zipfile
     from pathlib import Path
     import hax_preview
+    import course_ubd
+    import course_files
+    import course_build
+    import re
+    settings = hax_preview.export_metadata(export_settings)
+    # Public packages never carry explicit instructor pages, even if a caller forgot to filter.
+    items = student_items(model, items) if model is not None else [
+        i for i in items if i.get("audience") != "instructor"
+        and not course_build.INSTRUCTOR_TITLE.search(i.get("title") or "")]
+    items = [i for i in items if not re.match(r"^\s*instructor[- ](?:notes|guide)\b", i.get("title") or "", re.I)]
+    attribution = any(settings[k] for k in ("author", "license", "source"))
+    if attribution and items:
+        notice = "<h2>Course attribution</h2>" + "".join(
+            f"<p><strong>{label}:</strong> {escape(settings[key])}</p>"
+            for key, label in (("author", "Author"), ("license", "License"), ("source", "Source"))
+            if settings[key])
+        items = [dict(items[0], html=items[0]["html"] + notice), *items[1:]]
     destination = Path(destination)
+    destination = destination.with_name(hax_preview.safe_site_name(destination.name))
     destination.mkdir(parents=True, exist_ok=False)
     places = locations(items)
     images, stored = list(files), stored or {}
+    if any(not course_files.NAME.fullmatch(name) for name, _, _ in images):
+        raise ValueError("Course image names must be safe stored file names.")
+    if len({name for name, _, _ in images}) != len(images):
+        raise ValueError("Course images must have unique stored file names.")
+    available = {"files/" + name for name, _, _ in images}
+    stored = {path: name for path, name in stored.items() if "files/" + name in available}
+    addresses = slugs(items)
+    bodies = {item["id"]: hax_preview.page_html(item, addresses, stored) for item in items}
+    page_files = {ident: _asset_references(html, available) for ident, html in bodies.items()}
+    used_assets = {path for paths in page_files.values() for path in paths}
+    images = [(name, mime, data) for name, mime, data in images if "files/" + name in used_assets]
+    outline = hax_preview.site_json(workspace_id, title, items, places, theme_element,
+                                   export_settings=export_settings, site_name=destination.name,
+                                   page_files=page_files)
+    units = course_ubd.manifests(design, build, model, items, outline, settings["source"])
+    assets = {}
+    if attribution and items:
+        # Workbench's siteZip importer currently drops site-scope author/license.
+        # Keep the explicit values as a declared asset AND visible content, not invented lineage.
+        path = "files/attribution.json"
+        assets[path] = json.dumps({"title": title, **settings}, ensure_ascii=False, indent=2)
+        outline["items"][0]["metadata"]["files"].append({"url": path})
+    for item, node in zip(items, outline["items"]):
+        if item["id"] in units:
+            path = f"files/ubd/{node['slug']}.manifest.json"
+            assets[path] = json.dumps(units[item["id"]], ensure_ascii=False, indent=2)
+            node["metadata"]["files"].append({"url": path})
+    fallback = ('<nav aria-label="Plain course content"><p>'
+                '<a href="preview/index.html">Read the course without HAX (also works offline)</a>. '
+                'The interactive theme needs an internet connection.</p></nav>')
     files = {
-        "index.html": hax_preview.index_html(title, "./"),
+        "index.html": hax_preview.index_html(title, "./", private_preview=False, fallback=fallback),
         "config.js": hax_preview.config_js(),
-        "site.json": json.dumps(hax_preview.site_json(workspace_id, title, items, places, theme_element), indent=2),
-        "preview/index.html": render(title, items, "index.html"),
+        "site.json": json.dumps(outline, indent=2),
+        "preview/index.html": render(title, items, "index.html", stored, exported=True),
+        ".nojekyll": "",
         "README.txt": (
             f"{title}: course site from Course Consultant\n\n"
             "Quick look (works offline): open preview/index.html in your browser.\n\n"
@@ -236,14 +322,28 @@ def package(workspace_id, title, items, destination, theme_element=None, files=(
             "in this folder and open http://localhost:8000/ . The site loads HAX's components from cdn.hax.cloud.\n\n"
             "To keep editing in HAX: create a HAX site and import site.json and the pages/ folder.\n"),
     }
+    if units:
+        files["README.txt"] += ("\nUbD manifests in files/ubd/ are partial, student-safe drafts, not certified aligned designs.\n"
+                                "Missing assessment/GRASPS, validity and WHERETO decisions need instructor review;\n"
+                                "no private planning notes or quiz answers are included in those manifests.\n")
+    files.update(assets)
     for item in items:
         slug = places[item["id"]].split("/")[1]
-        files[f"pages/{slug}/index.html"] = hax_preview.page_html(item, slugs(items), stored)
-        files[f"preview/{places[item['id']]}"] = render(title, items, places[item["id"]])
+        files[f"pages/{slug}/index.html"] = bodies[item["id"]]
+        files[f"preview/{places[item['id']]}"] = render(title, items, places[item["id"]], stored, exported=True)
+        # Static hosts cannot generally rewrite an extensionless HAX SPA route. A direct
+        # visit/reload of its slug still offers the exact page in the script-free view.
+        target = "../preview/" + places[item["id"]]
+        files[f"{addresses[item['id']]}/index.html"] = (
+            '<!doctype html><html lang="en"><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<title>{escape(item["title"])}</title><h1>{escape(item["title"])}</h1>'
+            f'<p><a href="{escape(target, quote=True)}">Read this course page</a></p>'
+            '<p><a href="../index.html">Open the interactive course</a> (requires internet).</p></html>')
     package_path = destination.with_suffix(".zip")
     with zipfile.ZipFile(package_path, "x", zipfile.ZIP_DEFLATED) as archive:
         for name, body in files.items():
             archive.writestr(name, body)
         for name, _, data in images:  # HAX's files/ folder: the images the pages show
             archive.writestr("files/" + name, data, zipfile.ZIP_STORED)
-    return {"path": str(package_path), "items": len(items), "kind": "course-site"}
+    return {"path": str(package_path), "items": len(items), "kind": "course-site", "ubd_drafts": len(units)}

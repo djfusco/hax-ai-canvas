@@ -314,7 +314,8 @@ class BuildApiTests(unittest.TestCase):
         # The HAX theme applies to the HAX site (default Learn Two).
         self.assertEqual(view["theme"], "learn-two-theme")
         self.call("PUT", self.base + "/site-theme", {"theme": "nope"}, expected=400)
-        self.call("PUT", self.base + "/site-theme", {"theme": "clean-two"})
-        self.assertEqual(self.call("GET", self.base + "/build")["theme"], "clean-two")
+        self.call("PUT", self.base + "/site-theme", {"theme": "clean-two"}, expected=400)
+        self.call("PUT", self.base + "/site-theme", {"theme": "clean-one"})
+        self.assertEqual(self.call("GET", self.base + "/build")["theme"], "clean-one")
         site_zip = zipfile.ZipFile(io.BytesIO(self.client.get(self.base + "/documents/export?format=hax").data))
-        self.assertEqual(json.loads(site_zip.read("site.json"))["metadata"]["theme"]["element"], "clean-two")
+        self.assertEqual(json.loads(site_zip.read("site.json"))["metadata"]["theme"]["element"], "clean-one")

@@ -16,13 +16,16 @@ from __future__ import annotations
 from html import escape
 import json
 import os
+import re
+import time
 
 DEFAULT_CDN = "https://cdn.hax.cloud/cdn/"
 # HAX themes offered for the course site, chosen after rendering real built courses in each:
 # Learn Two (sidebar course outline) reads most like a course; the others are cleaner alternatives.
 THEMES = {
     "learn-two-theme": ("Learn Two", "@haxtheweb/learn-two-theme/learn-two-theme.js"),
-    "clean-two": ("Clean Two", "@haxtheweb/clean-two/clean-two.js"),
+    # Clean Two currently leaves a 224px editor column at a 360px viewport.
+    # Re-enable only after the opt-in live mobile-edit test passes upstream.
     "twenty-six-theme": ("Twenty Six", "@haxtheweb/twenty-six-theme/twenty-six-theme.js"),
     "clean-one": ("Clean One", "@haxtheweb/clean-one/clean-one.js"),
 }
@@ -44,12 +47,42 @@ def cdn():
     return value if value.endswith("/") else value + "/"
 
 
-def site_json(site_id, title, items, places, theme_element=None):
+def safe_site_name(value):
+    """A portable machine/folder name, never the display title verbatim."""
+    name = re.sub(r"[^a-z0-9]+", "-", str(value or "").lower()).strip("-")[:60].rstrip("-")
+    return name if name and name != "x" else "course-site"
+
+
+def export_metadata(settings=None):
+    """Explicit public attribution only; absence of a license grants no rights."""
+    settings = settings or {}
+    if not isinstance(settings, dict):
+        raise ValueError("Export settings must be an object.")
+    clean = {}
+    for key in ("author", "license", "source"):
+        value = settings.get(key, "")
+        if not isinstance(value, str):
+            raise ValueError(f"Export {key} must be text.")
+        clean[key] = value.strip()
+    if "rights_confirmed" in settings and not isinstance(settings["rights_confirmed"], bool):
+        raise ValueError("Export rights confirmation must be true or false.")
+    clean["rights_confirmed"] = settings.get("rights_confirmed") is True
+    return clean
+
+
+def site_json(site_id, title, items, places, theme_element=None, *, export_settings=None,
+              site_name=None, created=None, updated=None, page_files=None, stored=None):
     """HAX JSON Outline Schema manifest for the course site."""
     import course_site
     entries = []
     parent = None
+    settings = export_metadata(export_settings)
+    now = int(time.time())
     addresses = course_site.slugs(items)
+    if page_files is None:
+        available = {"files/" + name for name in (stored or {}).values()}
+        page_files = {item["id"]: course_site._asset_references(
+            page_html(item, addresses, stored), available) for item in items}
     for order, item in enumerate(items):
         slug = places[item["id"]].split("/")[1]  # the page's folder; its web address is the readable slug
         is_module = item["id"].startswith("module--")
@@ -59,20 +92,25 @@ def site_json(site_id, title, items, places, theme_element=None):
             "indent": 0 if is_module or item.get("module") is None else 1,
             "parent": None if is_module or item.get("module") is None else parent,
             "description": "", "metadata": {"published": True, "revised": bool(item.get("revised")),
-                         "audience": item.get("audience", "student")},
+                         "audience": item.get("audience", "student"), "created": created or now,
+                         "updated": updated or now,
+                         "files": [{"url": path} for path in (page_files or {}).get(item["id"], [])]},
         })
         if is_module:
             parent = "item-" + slug
     return {
-        "id": site_id, "title": title, "author": "", "description": f"Course site for {title}",
-        "license": "by-sa",
-        "metadata": {"site": {"name": title, "created": 0, "updated": 0}, "theme": theme(theme_element),
+        "id": site_id, "title": title, "author": settings["author"], "description": f"Course site for {title}",
+        "license": settings["license"],
+        "metadata": {"site": {"name": safe_site_name(site_name or site_id),
+                             "created": created or now, "updated": updated or now},
+                     "theme": theme(theme_element), "source": settings["source"],
+                     "rightsConfirmed": settings["rights_confirmed"],
                      "node": {"fields": {}}},
         "items": entries,
     }
 
 
-def index_html(title, base_path):
+def index_html(title, base_path, *, private_preview=True, fallback=""):
     base = cdn()
     return f"""<!doctype html>
 <html lang="en">
@@ -80,7 +118,7 @@ def index_html(title, base_path):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <base href="{escape(base_path, quote=True)}">
-<title>{escape(title)}: HAX preview</title>
+<title>{escape(title)}{': HAX preview' if private_preview else ''}</title>
 <link rel="preconnect" href="{escape(base, quote=True)}" crossorigin>
 <style>
   .cc-hax-banner {{ position: fixed; z-index: 10000; bottom: 12px; right: 12px; background: #142e50; color: #fff;
@@ -89,8 +127,9 @@ def index_html(title, base_path):
 <script src="config.js"></script>
 </head>
 <body>
-<div class="cc-hax-banner" role="note">Private HAX preview, not published</div>
+{'<div class="cc-hax-banner" role="note">Private HAX preview, not published</div>' if private_preview else ''}
 <haxcms-site-builder id="site" file="site.json"></haxcms-site-builder>
+{fallback}
 <script src="{escape(base, quote=True)}build-haxcms.js"></script>
 <script src="{escape(base, quote=True)}build.js"></script>
 </body>

@@ -42,14 +42,16 @@
         <button id="cc-new" type="button" class="cc-btn cc-btn-quiet">New course</button>
       </div>
       <button id="cc-ai-toggle" type="button" class="cc-chip" aria-expanded="false" aria-controls="cc-ai">
-        <span class="cc-dot" id="cc-ai-dot"></span><span id="cc-ai-label">Choose an AI model</span>
+        <span class="cc-dot" id="cc-ai-dot" aria-hidden="true"></span><span id="cc-ai-label">Choose an AI model</span>
       </button>
     </div>
 
     <!-- AI provider and model -->
     <section id="cc-ai" class="cc-card" hidden aria-labelledby="cc-ai-title">
       <h2 id="cc-ai-title">AI model</h2>
-      <p class="cc-muted">Course Consultant uses your own AI account. You pay your provider directly; we never charge for AI.</p>
+      <p class="cc-muted">Bring your own AI account. Your provider may charge for requests; review its pricing and
+        spending limits. Course Consultant's server processes your course content and sends relevant excerpts to
+        the provider you choose.</p>
       <div class="cc-providers" role="radiogroup" aria-label="AI provider">
         <button type="button" class="cc-provider" data-provider="openrouter" role="radio">
           <strong>OpenRouter</strong><span>One account, every major model. Easiest.</span></button>
@@ -439,6 +441,37 @@
           including its theme and included pictures, to browser.hax.cloud after you approve it there.
           Instructor-only pages are excluded. This opens an editable copy; it does not publish a public website
           or keep later changes in sync. You can also download the course site ZIP.</p>
+        <section id="cc-hax-preflight" class="cc-banner" aria-labelledby="cc-hax-preflight-title" hidden>
+          <h3 id="cc-hax-preflight-title">HAX import check</h3>
+          <p id="cc-hax-preflight-summary" role="status" aria-live="polite"></p>
+          <ul id="cc-hax-preflight-problems" class="cc-list"></ul>
+        </section>
+        <form id="cc-export-settings" class="cc-export-settings" aria-labelledby="cc-export-settings-title">
+          <h3 id="cc-export-settings-title">Attribution and permissions</h3>
+          <p id="cc-export-settings-help" class="cc-muted">Save the attribution to include in your exported course Kit.
+            No license is assumed. A copy in your own HAX Workbench is not a public website. Only publish or
+            share material when its permissions allow it; “All rights reserved” does not grant public remix rights.
+            Attribution travels with the course. Review the Workbench’s site-wide author and license settings
+            before publishing.</p>
+          <p id="cc-export-settings-error" class="cc-banner cc-banner-error" role="alert" hidden></p>
+          <label for="cc-export-author">Author or attribution</label>
+          <input id="cc-export-author" maxlength="200" autocomplete="name" aria-describedby="cc-export-settings-help">
+          <label for="cc-export-license">Content license</label>
+          <select id="cc-export-license">
+            <option value="">Unspecified — no license granted</option>
+            <option value="CC-BY-4.0">Creative Commons Attribution 4.0 (CC BY)</option>
+            <option value="CC-BY-SA-4.0">Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA)</option>
+            <option value="CC0-1.0">CC0 1.0 — public domain dedication</option>
+            <option value="all-rights-reserved">All rights reserved — no public remix permission</option>
+          </select>
+          <label for="cc-export-source">Original source URL (optional)</label>
+          <input id="cc-export-source" type="url" maxlength="2048" placeholder="https://example.edu/course">
+          <label class="cc-check" for="cc-export-rights"><input id="cc-export-rights" type="checkbox">
+            I have permission to copy and edit the included course material and to apply the selected license,
+            if any. This does not automatically publish it.</label>
+          <button type="submit" class="cc-btn">Save attribution and permissions</button>
+          <p id="cc-export-settings-status" role="status" aria-live="polite"></p>
+        </form>
         <div id="cc-build-list"></div>
         <button id="cc-build-discard" type="button" class="cc-btn cc-btn-quiet">Discard the built course</button>
       </article>
@@ -482,6 +515,10 @@
 {% endblock %}
 {% block scripts %}
 <script src="{{ url_for('static', filename='slim-export.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/hax-site-check.js') }}"></script>
+<script src="{{ url_for('static', filename='hax-zip-preflight.js') }}"></script>
 <script src="{{ url_for('static', filename='hax-handoff.js') }}"></script>
+<script src="{{ url_for('static', filename='consultant-ui.js') }}"></script>
 <script src="{{ url_for('static', filename='consultant.js') }}"></script>
+<script type="module" src="{{ url_for('static', filename='ddd-interface.js') }}"></script>
 {% endblock %}

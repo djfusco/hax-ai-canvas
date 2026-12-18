@@ -4,33 +4,38 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Course Consultant{% endblock %}</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@haxtheweb/d-d-d@26.12.0/lib/fonts/roboto/roboto.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@haxtheweb/d-d-d@26.12.0/lib/fonts/roboto-condensed/roboto-condensed.css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='ddd-tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
 
 <header class="app-header">
   <div class="header-inner">
     <div class="brand">
-      <span class="brand-icon">🎓</span>
       <div>
         <div class="brand-name">Course Consultant</div>
         <div class="brand-sub">Redesign your course with a pedagogical partner</div>
       </div>
     </div>
-    <nav class="main-nav">
+    <nav class="main-nav" aria-label="Main navigation">
       <a href="{{ url_for('mentor.page') }}" class="nav-link {% if request.endpoint == 'mentor.page' %}active{% endif %}">My Courses</a>
     </nav>
   </div>
 </header>
 
-<main class="app-main">
+<main class="app-main" id="main-content" tabindex="-1">
   {% block content %}{% endblock %}
 </main>
 
 <footer class="app-footer">
-  <p>Course Consultant · Course excerpts you discuss are sent to the AI provider you choose, after likely student
-    information is removed · Grades, submissions and student replies are never imported.</p>
+  <p>Course Consultant is a hosted course Kit generator, not the HAX editor. Its server processes and stores imported
+    course content. Course excerpts you discuss are sent to your chosen AI provider after likely student information
+    is removed. Your AI provider may charge for use. Grades, submissions and student replies are never imported.</p>
 </footer>
 
 {% block scripts %}{% endblock %}

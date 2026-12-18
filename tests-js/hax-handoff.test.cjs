@@ -2,45 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const HaxHandoff = require('../python/app/static/hax-handoff.js');
-
-const ORIGIN = 'https://browser.hax.cloud';
-const message = (type, fields = {}) => ({ protocol: 'hax-handoff', version: 1, type, ...fields });
-const flush = () => new Promise(resolve => setImmediate(resolve));
-
-function harness() {
-  const posted = [], listeners = new Set(), timers = new Map();
-  const zip = new Blob(['PK test course zip'], { type: 'application/zip' });
-  const tab = { closed: false, postMessage: (data, origin) => posted.push({ data, origin }) };
-  let id = 0;
-  const requests = [];
-  const win = {
-    location: new URL('http://localhost:8000/mentor'),
-    open(url) { win.opened = url; return tab; },
-    addEventListener(type, fn) { listeners.add(fn); },
-    removeEventListener(type, fn) { listeners.delete(fn); },
-    setTimeout(fn) { timers.set(++id, fn); return id; },
-    setInterval(fn) { timers.set(++id, fn); return id; },
-    clearTimeout(key) { timers.delete(key); },
-    clearInterval(key) { timers.delete(key); },
-    async fetch(url, options) {
-      requests.push({ url, options });
-      return { ok: true, headers: new Headers({ 'content-type': 'application/zip' }), blob: async () => zip };
-    },
-  };
-  const emit = (data, origin = ORIGIN, source = tab) => {
-    for (const listener of listeners) listener({ data, origin, source });
-  };
-  const start = (options = {}) => HaxHandoff.open({
-    zipUrl: '/mentor/api/workspaces/course/documents/export?format=hax',
-    title: 'Biology', generatorUrl: win.location.href, win, ...options,
-  });
-  const clean = () => {
-    assert.equal(listeners.size, 0);
-    assert.equal(timers.size, 0);
-  };
-  return { win, zip, tab, posted, listeners, timers, requests, emit, start, clean };
-}
+const { ORIGIN, message, flush, harness } = require('./helpers/hax-handoff-harness.cjs');
 
 test('opens synchronously; offers only to the HAX tab and transfers only once after consent', async () => {
   const h = harness();
@@ -59,6 +21,7 @@ test('opens synchronously; offers only to the HAX tab and transfers only once af
   assert.deepEqual(h.posted[0].data, message('offer', {
     title: 'Biology', generator: { name: 'Course Consultant', url: h.win.location.href },
     format: 'haxcms-zip', size: h.zip.size,
+    kit: { supplier: h.win.location.origin + '/.well-known/kit-supplier.json', id: 'course-learn-two-theme' },
   }));
   h.emit(message('ready', { versions: [1] }));
   h.emit(message('result', { ok: true, name: 'still-premature' }));
@@ -74,6 +37,26 @@ test('opens synchronously; offers only to the HAX tab and transfers only once af
   h.emit(message('result', { ok: true, name: 'biology' }));
   assert.deepEqual(await done, { ok: true, name: 'biology' });
   assert.equal(h.requests[0].options.signal.aborted, true);
+  h.clean();
+});
+
+test('a checker runtime failure is not misreported as a network failure or offered to HAX', async () => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const context = {
+    URL, Blob, AbortController,
+    HaxZipPreflight: { check: async () => { throw new Error('checker runtime failed'); } },
+  };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../python/app/static/hax-handoff.js'), 'utf8'), context);
+  const h = harness();
+  const done = context.HaxHandoff.open({
+    zipUrl: '/course.zip', title: 'Biology', generatorUrl: h.win.location.href, win: h.win,
+  });
+  h.emit(message('ready', { versions: [1] }));
+  const result = await done;
+  assert.equal(result.error, 'checker-unavailable');
+  assert.equal(result.problems[0].code, 'CHECK_FAILED');
+  assert.equal(h.posted.length, 0);
   h.clean();
 });
 

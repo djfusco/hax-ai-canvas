@@ -1217,13 +1217,17 @@ def create_mentor_blueprint(root_provider):
     def course_site_zip(workspace_id, workspace, model):
         """The same ZIP that "Download course site" builds."""
         import course_site
+        import hax_preview
         title = ((workspace.get("source") or {}).get("course_model") or {}).get("title") or workspace["title"]
         with tempfile.TemporaryDirectory(prefix="hax-package-") as temp:
             import course_files
             result = course_site.package(workspace_id, title, course_site.course_items(model, workspace, students_only=True),
-                                         Path(temp) / "site", workspace.get("site_theme"),
+                                         Path(temp) / hax_preview.safe_site_name("course-" + workspace_id),
+                                         workspace.get("site_theme"),
                                          files=store().course_files(g.owner, workspace_id),
-                                         stored=course_files.stored_names(model))
+                                         stored=course_files.stored_names(model),
+                                         export_settings=workspace.get("site_export"),
+                                         design=workspace.get("design"), build=workspace.get("build"), model=model)
             return Path(result["path"]).read_bytes()
 
     @bp.post("/api/workspaces/<workspace_id>/hax-lite/start")
@@ -1332,7 +1336,10 @@ def create_mentor_blueprint(root_provider):
         elif path == "config.js":
             body, mimetype = hax_preview.config_js(), "text/javascript"
         elif path == "site.json":
-            body = json.dumps(hax_preview.site_json(claim["workspace"], title, items, places, workspace.get("site_theme")))
+            import course_files
+            body = json.dumps(hax_preview.site_json(
+                claim["workspace"], title, items, places, workspace.get("site_theme"),
+                export_settings=workspace.get("site_export"), stored=course_files.stored_names(model)))
             mimetype = "application/json"
         else:
             import course_files
@@ -1516,7 +1523,7 @@ def create_mentor_blueprint(root_provider):
                 "steps": cb.steps(build, model, workspace.get("documents") or []) if build and model else [],
                 "ready": bool(build and model and cb.site_items(build, model, workspace.get("documents") or []) is not None),
                 "item_titles": items, "modes": list(cb.MODES),
-                "theme": workspace.get("site_theme") or hax_preview.DEFAULT_THEME,
+                "theme": hax_preview.theme(workspace.get("site_theme"))["element"],
                 "themes": [{"id": k, "name": v[0]} for k, v in hax_preview.THEMES.items()]}
 
     @bp.get("/api/workspaces/<workspace_id>/build")
@@ -1615,6 +1622,16 @@ def create_mentor_blueprint(root_provider):
             raise ValueError("Choose one of the offered themes.")
         store().save_consultant_fields(g.owner, workspace_id, site_theme=element)
         return jsonify({"theme": element})
+
+    @bp.route("/api/workspaces/<workspace_id>/site-export-settings", methods=["GET", "PUT"])
+    def site_export_settings(workspace_id):
+        import course_export_settings as export
+        workspace = store().get(g.owner, workspace_id)
+        if request.method == "PUT":
+            values = export.validate(payload())
+            workspace = store().save_consultant_fields(
+                g.owner, workspace_id, site_export=values)
+        return jsonify(export.view(workspace))
 
     @bp.get("/api/workspaces/<workspace_id>/quality")
     def quality_report(workspace_id):

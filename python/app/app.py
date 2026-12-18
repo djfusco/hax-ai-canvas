@@ -87,6 +87,20 @@ def index():
     return redirect("/mentor")
 
 
+@app.route("/.well-known/kit-supplier.json", methods=["GET", "OPTIONS"])
+def kit_supplier_definition():
+    """Public discovery is not an account/session API and never exposes course state."""
+    from hosted_config import hosted_mode, settings
+    from kit_supplier import definition
+    origin = settings().origin if hosted_mode() else request.host_url.rstrip("/")
+    response = jsonify(definition(origin))
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Methods"] = "GET, HEAD, OPTIONS"
+    response.headers["Cache-Control"] = "public, max-age=600"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 def open_browser(port):
     if os.environ.get("HAX_NO_BROWSER") != "1":
         webbrowser.open(f"http://127.0.0.1:{port}/mentor")

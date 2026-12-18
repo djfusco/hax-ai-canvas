@@ -53,7 +53,7 @@ Design: [`docs/superpowers/specs/2026-11-09-course-consultant.md`](docs/superpow
    module, and nothing already in the course changes.
 7. **The course site.** The whole course in module order, using approved
    revised versions in place of originals. **Preview course site** opens it in
-   a new tab; **Preview in HAX theme** renders it with HAX's Clean One theme in
+   a new tab; **Preview in HAX theme** renders it with the selected HAX theme (Learn Two by default) in
    the browser (sandboxed, no HAX server); **Download course site (ZIP)** is a
    static HAX site plus an offline preview.
 8. **Build the course.** The AI turns the course, consultation, plan and revised
@@ -84,7 +84,8 @@ Design: [`docs/superpowers/specs/2026-11-09-course-consultant.md`](docs/superpow
    selected theme and included pictures travel with the site. This creates an
    editable copy, not a public deployment or a synchronized connection. Keep both
    tabs open during the transfer and allow popups for Course Consultant. The
-   handoff limit is 100 MiB; downloading the ZIP remains available as a fallback.
+   importer limit is 50 MiB by default (the protocol ceiling is 100 MiB); downloading
+   the ZIP remains available as a fallback.
    **Publish to HAX Lite** (step 5) copies the course site into the person's HAX Lite account
    as a new site, using HAX Lite's "connect and approve" flow: the person approves on their
    HAX Lite; Course Consultant's server exchanges the approval for a one-use pass, uploads the
@@ -279,12 +280,74 @@ Development mode stores data in SQLite under `python/mentor_data/`. Load
 ### Tests
 ```bash
 python3 -m unittest discover -s tests          # Python
-npm test                                        # JS, incl. real-Chromium UI and extension tests
+npm ci
+npm run precheck                              # pinned contracts + Node + Python
+npm run test:fuzz                             # reproducible contract/ZIP/message properties
 ```
 Set `CC_TEST_POSTGRES_DSN` to a disposable PostgreSQL database to also run
-the storage tests against real Postgres. Browser tests use Playwright's Chromium and a scripted fake AI provider; no
-test makes network or paid AI calls. Install the pinned `requirements.txt`:
+the storage tests against real Postgres. Optional browser tests use Playwright's Chromium
+and a scripted fake AI provider; no test makes paid AI calls. The live HAX test is
+disabled unless explicitly enabled and sends only its synthetic fixture, never a
+saved workspace. Install the pinned `requirements.txt`:
 newer Anthropic SDKs than `anthropic==0.86.0` break the client.
+
+Replay property failures with `HAX_FUZZ_SEED`, `HAX_FUZZ_PATH`, and optionally
+`HAX_FUZZ_RUNS` (the default seed is fixed). For browser UI/accessibility checks,
+make Playwright and its Chromium available, set `AXE_CORE_PATH` to a local
+axe-core 4.11 script, then run `node --test tests-js/consultant-ui.test.cjs`.
+The audit covers light/dark intake, dialogs, build/settings, and phone layouts.
+The separate live receiver test is:
+```bash
+HAX_TEST_LIVE=1 node --test tests-js/hax-live.test.cjs
+```
+`HAX_TEST_BROWSER` may point to an existing Chromium executable for that live
+test. It checks actual HAX consent, import, image preservation, desktop/phone
+viewing, mobile editing, and refusal. It uses an isolated browser profile and
+does not publish anything.
+
+### HAX Kit contracts
+Course Consultant is a **hosted Kit supplier**, not a file pack or the HAX editor.
+`/.well-known/kit-supplier.json` is public, cookie-free JSON with CORS enabled.
+Its three verified theme variants enter through `/mentor?theme=<offered-theme>`; only an
+allowlisted choice is applied, once, and entry never automatically exports a
+course. `buildsInBrowser` is false: the app's server and selected AI provider
+process course content. The generator is free; the chosen AI provider may charge.
+Learn Two, Twenty Six and Clean One passed real receiver and phone-edit checks.
+Clean Two is not offered: the deployed editor left only 224px of content width
+at a 360px viewport. Existing saved Clean Two selections fall back to Learn Two;
+course content is unchanged. Reintroducing that theme requires a review branch
+that adds it to the live acceptance suite and verifies the upstream fix first.
+
+Before a ZIP is offered, a bounded reader checks its actual inventory, expanded
+bytes and integrity, then runs HAX's unmodified official site checker. Errors
+stop the offer; warnings are shown. The pinned checker and Kit schemas include
+their licenses and SHA-256 provenance under `python/app/static/vendor/`.
+`python3 scripts/hax-contracts.py --check` verifies local bytes;
+`--upstream-check` verifies pinned upstream bytes; `--target-check` detects drift
+against the deployed browser.hax.cloud checker without executing remote code.
+Updating a pin requires review, not silently copying new acceptance rules.
+
+Exports use stable site names and per-page `metadata.files` so retained images
+and public design assets survive real HAX imports. Unused/instructor-only assets
+are excluded. Static downloads include an offline reading view and direct-route
+fallbacks. Unit manifests in `files/ubd/` follow PRAW's manifest contract but remain
+explicit **drafts** where the original course lacks assessment, validity, GRASPS
+or WHERETO decisions; no missing instructional decisions are fabricated or marked
+as passing.
+
+Attribution and licensing are explicit owner-scoped settings. No CC license is
+assumed, a license choice requires an author and permission confirmation, and
+replacing the source course clears that confirmation. Attribution is retained
+both visibly and as a declared asset, because the current Workbench importer
+initializes site-wide author/license settings independently. Review those
+Workbench settings before publishing. A private copy is not automatic public
+remix permission; no source lineage is invented.
+
+The public app uses DDD tokens, upstream fonts and the shared DDD indicator,
+accessible in-app confirmations, keyboard navigation, dark mode and reduced
+motion. HAXcms admin/editor-only rules do not require this standalone generator
+to imitate the Workbench. Certification/signing and trust-list approval remain
+external processes; this app does not claim “HAX approved” or certified status.
 
 ### Browser extension release
 ```bash

@@ -4,6 +4,8 @@
   'use strict';
 
   const $ = id => document.getElementById(id);
+  const confirmAction = (message, confirmLabel, destructive = false) =>
+    ConsultantUI.confirm(message, { title: confirmLabel, confirmLabel, destructive });
   const PROVIDER_NAMES = { openrouter: 'OpenRouter', anthropic: 'Anthropic', openai: 'OpenAI', gemini: 'Google Gemini' };
   const TOPIC_STATE = { not_started: 'not started', in_progress: 'in progress', covered: 'covered', skipped: 'skipped' };
   const AI_DIMENSIONS = {
@@ -18,6 +20,7 @@
   const state = {
     session: null, workspaces: [], workspace: null, provider: store.get('provider'), models: null,
     consult: null, map: null, scan: null, slimAbort: null, busy: false, tab: 'course', showResume: true,
+    entryTheme: new URLSearchParams(location.search).get('theme'),
   };
 
   // ── helpers ──────────────────────────────────────────────────────────────
@@ -331,7 +334,8 @@
 
   $('cc-workspace').addEventListener('change', event => run('Opening course…', () => openWorkspace(event.target.value)));
   $('cc-new').addEventListener('click', () => run('Creating…', async () => {
-    const title = window.prompt('Name this course', 'New course');
+    const title = await ConsultantUI.prompt('Give this course a name.', 'New course',
+      { title: 'Name this course', inputLabel: 'Course name', confirmLabel: 'Create course' });
     if (!title) return;
     const created = await api('/mentor/api/workspaces', { method: 'POST', json: { title: title.slice(0, 200) } });
     state.workspaces.unshift(created);
@@ -339,11 +343,11 @@
     selectTab('course');
   }));
 
-  $('cc-delete-course').addEventListener('click', () => {
+  $('cc-delete-course').addEventListener('click', async () => {
     if (!state.workspace) return;
     const title = (state.workspaces.find(w => w.id === state.workspace.id) || state.workspace).title;
-    if (!window.confirm(`Delete “${title}”?\n\nThis removes the course, the consultation, the plan, the documents `
-      + 'and the built course. It cannot be undone, and its shared link stops working.')) return;
+    if (!await confirmAction(`Delete “${title}”?\n\nThis removes the course, the consultation, the plan, the documents `
+      + 'and the built course. It cannot be undone, and its shared link stops working.', 'Delete course', true)) return;
     run('Deleting the course…', async () => {
       await api(`/mentor/api/workspaces/${encodeURIComponent(state.workspace.id)}`, { method: 'DELETE' });
       state.workspace = null;
@@ -352,9 +356,10 @@
       selectTab('course');
     }, 'The course was deleted.');
   });
-  $('cc-delete-all').addEventListener('click', () => {
-    const typed = window.prompt('Delete every course and every saved AI key?\n\nThis cannot be undone. '
-      + 'Type DELETE to confirm.');
+  $('cc-delete-all').addEventListener('click', async () => {
+    const typed = await ConsultantUI.prompt('Delete every course and every saved AI key?\n\nThis cannot be undone. '
+      + 'Type DELETE to confirm.', '', { title: 'Delete all courses and keys', inputLabel: 'Type DELETE to confirm',
+      confirmLabel: 'Delete all courses and keys', destructive: true });
     if (typed !== 'DELETE') return;
     run('Deleting everything…', async () => {
       await api('/mentor/api/account', { method: 'DELETE', json: { confirm: 'DELETE' } });
@@ -372,6 +377,7 @@
     state.tab = name;
     for (const tab of ['course', 'consult', 'plan', 'docs', 'build']) {
       $('tab-' + tab).setAttribute('aria-selected', String(tab === name));
+      $('tab-' + tab).tabIndex = tab === name ? 0 : -1;
       $('view-' + tab).hidden = tab !== name;
     }
     if (name === 'consult') renderConsult();
@@ -380,6 +386,21 @@
     if (name === 'build') run('Loading the course build…', loadBuild);
   }
   for (const tab of ['course', 'consult', 'plan', 'docs', 'build']) $('tab-' + tab).addEventListener('click', () => selectTab(tab));
+  const tabNames = ['course', 'consult', 'plan', 'docs', 'build'];
+  for (const [index, name] of tabNames.entries()) {
+    $('tab-' + name).tabIndex = index ? -1 : 0;
+    $('tab-' + name).addEventListener('keydown', event => {
+      let next;
+      if (event.key === 'ArrowRight') next = (index + 1) % tabNames.length;
+      if (event.key === 'ArrowLeft') next = (index + tabNames.length - 1) % tabNames.length;
+      if (event.key === 'Home') next = 0;
+      if (event.key === 'End') next = tabNames.length - 1;
+      if (next === undefined) return;
+      event.preventDefault();
+      selectTab(tabNames[next]);
+      $('tab-' + tabNames[next]).focus();
+    });
+  }
 
   // ── course intake ────────────────────────────────────────────────────────
 
@@ -396,6 +417,7 @@
     if (state.tab === 'consult') renderConsult();
     if (state.tab === 'plan') await loadPlan();
     if (state.tab === 'docs') await loadDocuments();
+    if (state.tab === 'build') await loadBuild();
   }
 
   function intakeForm() {
@@ -407,6 +429,7 @@
 
   async function afterImport(workspace) {
     state.workspace = workspace;
+    if (state.entryTheme) await applyEntryTheme(await api(base() + '/build'));
     const index = state.workspaces.findIndex(w => w.id === workspace.id);
     if (index >= 0) state.workspaces[index] = workspace;
     renderWorkspaces();
@@ -481,18 +504,24 @@
     await afterImport(await api(`/mentor/api/workspaces/${state.workspace.id}/intake/export`, { method: 'POST', form }));
   }));
   // Institutional Canvas connection (only when an administrator configured it).
+  let canvasLoad = 0;
   async function loadCanvas() {
+    const generation = ++canvasLoad;
     const info = await api('/mentor/api/canvas/institutions').catch(() => ({ institutions: [] }));
+    if (generation !== canvasLoad) return;
     $('cc-canvas-card').hidden = !info.institutions.length;
     if (!info.institutions.length) return;
     $('cc-institution').replaceChildren(...info.institutions.map(i => el('option', { value: i.id, text: i.name })));
     $('cc-canvas-connect').hidden = Boolean(info.connected);
-    $('cc-canvas-pick').hidden = !info.connected;
+    $('cc-canvas-pick').hidden = true;
+    $('cc-canvas-import').disabled = true;
     if (info.connected) {
       const { courses } = await api('/mentor/api/canvas/courses');
+      if (generation !== canvasLoad) return;
       $('cc-canvas-course').replaceChildren(...courses.map(c => el('option', { value: String(c.id),
         text: [c.name, c.term].filter(Boolean).join(' · ') })));
       $('cc-canvas-import').disabled = !courses.length;
+      $('cc-canvas-pick').hidden = false;
     }
   }
   $('cc-canvas-go').addEventListener('click', () => run('Opening Canvas…', async () => {
@@ -519,10 +548,10 @@
       await afterImport(await api(`/mentor/api/workspaces/${state.workspace.id}/intake/documents`, { method: 'POST', form }));
     });
   });
-  $('cc-replace').addEventListener('click', () => {
-    if (!window.confirm('Replace this course?\n\nKept: the consultation, the proposed changes and the plan.\n'
+  $('cc-replace').addEventListener('click', async () => {
+    if (!await confirmAction('Replace this course?\n\nKept: the consultation, the proposed changes and the plan.\n'
       + 'Cleared: the revised documents and the built course, because they were written for the old course\'s pages. '
-      + 'Download anything you want to keep first.')) return;
+      + 'Download anything you want to keep first.', 'Replace course', true)) return;
     $('cc-intake').hidden = false;
     $('cc-course').hidden = true;
   });
@@ -757,16 +786,16 @@
     if (!aiReady()) { requireAiPrompt(); return; }
     if (state.busy) { showError('Something is still running. Wait for it to finish, or cancel it at the top of the page.'); return; }
     const cost = await estimateText('quick');
-    if (!window.confirm('Start the quick AI version?\n\nThe AI will work through the consultation itself, from your '
+    if (!await confirmAction('Start the quick AI version?\n\nThe AI will work through the consultation itself, from your '
       + 'course, and propose changes with its assumptions marked. It decides nothing: you then choose which changes '
       + 'to accept, and it drafts the plan and documents for you to review. It takes a few minutes; progress shows at '
-      + 'the top of the page, where you can cancel.\n\n' + cost)) return;
+      + 'the top of the page, where you can cancel.\n\n' + cost, 'Start quick AI version')) return;
     run('Starting the quick AI version…', quickVersion,
       'The advisor has finished. Review its proposed changes below, accept the ones you want, then have it write the plan and documents.');
   });
-  $('cc-accept-all').addEventListener('click', () => {
+  $('cc-accept-all').addEventListener('click', async () => {
     const open = state.plan.proposals.filter(p => p.status === 'proposed').length;
-    if (!window.confirm(`Accept all ${open} proposed change${open === 1 ? '' : 's'}? You can still undo, edit or reject each one.`)) return;
+    if (!await confirmAction(`Accept all ${open} proposed change${open === 1 ? '' : 's'}? You can still undo, edit or reject each one.`, 'Accept all proposed changes')) return;
     run('Accepting…', async () => {
       state.plan = await api(base() + '/consult/proposals/accept-all', { method: 'POST', json: {} });
       if (state.consult && state.consult.state) state.consult.state.proposals = state.plan.proposals;
@@ -780,9 +809,9 @@
     run('Drafting the plan and documents…', quickDocuments,
       'Drafts are ready. Read each document, ask for changes if you like, and approve the ones you want in the course.');
   });
-  $('cc-approve-all').addEventListener('click', () => {
+  $('cc-approve-all').addEventListener('click', async () => {
     const drafts = state.docs.documents.filter(d => d.status !== 'approved').length;
-    if (!window.confirm(`Approve all ${drafts} draft document${drafts === 1 ? '' : 's'}? Approved documents replace the originals in the course site.`)) return;
+    if (!await confirmAction(`Approve all ${drafts} draft document${drafts === 1 ? '' : 's'}? Approved documents replace the originals in the course site.`, 'Approve all drafts')) return;
     run('Approving…', async () => {
       state.docs = await api(base() + '/documents/approve-all', { method: 'POST', json: {} });
       renderDocuments();
@@ -1054,10 +1083,10 @@
       renderDesign();
     }, 'Design saved. The check below is up to date.');
   });
-  $('cc-design-draft').addEventListener('click', () => {
+  $('cc-design-draft').addEventListener('click', async () => {
     if (!aiReady()) { requireAiPrompt(); return; }
     const d = state.design && state.design.design;
-    if (d && d.understandings.length && !window.confirm('Draft the design again? This replaces what is written below.')) return;
+    if (d && d.understandings.length && !await confirmAction('Draft the design again? This replaces what is written below.', 'Replace design draft', true)) return;
     run('Drafting the course design… this can take a minute or two', async () => {
       state.design = await api(base() + '/design/draft', { method: 'POST', json: { provider: state.provider } });
       renderDesign();
@@ -1153,7 +1182,7 @@
 
   $('cc-plan-draft').addEventListener('click', () => run('Drafting the plan… this can take a minute', async () => {
     requireAi();
-    if (state.plan.plan.vision && !window.confirm('Replace the current plan text with a new draft?')) return;
+    if (state.plan.plan.vision && !await confirmAction('Replace the current plan text with a new draft?', 'Replace plan draft', true)) return;
     state.plan = await api(base() + '/plan/draft', { method: 'POST', json: { provider: state.provider } });
     renderPlan();
   }));
@@ -1231,8 +1260,8 @@
           (d.versions || []).length ? el('button', { type: 'button', class: 'cc-btn cc-btn-quiet',
             text: `History (${d.versions.length})`, onclick: historyView }) : null,
           el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Edit HTML', onclick: edit }),
-          el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Rewrite from latest plan', onclick: () => {
-            if (window.confirm(`Rewrite “${d.title}” from scratch using your latest plan and accepted changes?`)) {
+          el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Rewrite from latest plan', onclick: async () => {
+            if (await confirmAction(`Rewrite “${d.title}” from scratch using your latest plan and accepted changes?`, 'Rewrite document', true)) {
               run('Rewriting… this can take a minute', async () => {
                 requireAi();
                 state.docs = await api(base() + '/documents/generate', { method: 'POST', json: {
@@ -1243,8 +1272,8 @@
           } }),
           el('a', { class: 'cc-btn cc-btn-quiet', href: `${base()}/documents/${d.id}/export?format=docx`, download: '', text: 'Word' }),
           el('a', { class: 'cc-btn cc-btn-quiet', href: `${base()}/documents/${d.id}/export`, download: '', text: 'HTML' }),
-          el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Delete', onclick: () => {
-            if (window.confirm(`Delete “${d.title}”?`)) run('Deleting…', async () => {
+          el('button', { type: 'button', class: 'cc-btn cc-btn-quiet', text: 'Delete', onclick: async () => {
+            if (await confirmAction(`Delete “${d.title}”?`, 'Delete document', true)) run('Deleting…', async () => {
               state.docs = await api(`${base()}/documents/${d.id}`, { method: 'DELETE' });
               renderDocuments();
             });
@@ -1350,10 +1379,67 @@
 
   async function loadBuild() {
     state.build = await api(base() + '/build');
+    await applyEntryTheme(state.build);
     if (state.build.build) state.buildMode = state.build.build.mode;
     renderBuild();
+    await loadExportSettings();
     estimateBuildOptions();
   }
+  async function applyEntryTheme(view) {
+    const theme = state.entryTheme;
+    if (!theme) return;
+    // Only the server's offered variants can select a theme; query input never
+    // becomes a module URL, export request, handoff or arbitrary persisted value.
+    if ((view.themes || []).some(option => option.id === theme)) {
+      if (view.theme !== theme) {
+        await api(base() + '/site-theme', { method: 'PUT', json: { theme } });
+      }
+      view.theme = theme;
+    }
+    state.entryTheme = null;
+    const url = new URL(location.href);
+    url.searchParams.delete('theme');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
+  function renderExportSettings(value) {
+    $('cc-export-author').value = value.author || '';
+    $('cc-export-license').value = value.license || '';
+    $('cc-export-source').value = value.source || '';
+    $('cc-export-rights').checked = value.rights_confirmed === true;
+  }
+  async function loadExportSettings() {
+    $('cc-export-settings-status').textContent = '';
+    $('cc-export-settings-error').hidden = true;
+    renderExportSettings({});
+    const form = $('cc-export-settings');
+    for (const control of form.elements) control.disabled = true;
+    try {
+      renderExportSettings(await api(base() + '/site-export-settings'));
+      for (const control of form.elements) control.disabled = false;
+    } catch (error) {
+      $('cc-export-settings-error').textContent = 'Could not load attribution and permissions. Reopen the Build tab to retry. ' + error.message;
+      $('cc-export-settings-error').hidden = false;
+    }
+  }
+  $('cc-export-settings').addEventListener('submit', event => {
+    event.preventDefault();
+    $('cc-export-settings-error').hidden = true;
+    $('cc-export-settings-status').textContent = '';
+    run('Saving export attribution…', async () => {
+      try {
+        const value = await api(base() + '/site-export-settings', { method: 'PUT', json: {
+          author: $('cc-export-author').value.trim(), license: $('cc-export-license').value,
+          source: $('cc-export-source').value.trim(), rights_confirmed: $('cc-export-rights').checked,
+        } });
+        renderExportSettings(value);
+        $('cc-export-settings-status').textContent = 'Attribution and permissions saved for future exports.';
+      } catch (error) {
+        $('cc-export-settings-error').textContent = error.message;
+        $('cc-export-settings-error').hidden = false;
+        throw error;
+      }
+    });
+  });
   async function estimateBuildOptions() {
     for (const mode of ['essential', 'full']) {
       const text = await estimateText('build_' + mode);
@@ -1516,18 +1602,18 @@
   for (const card of document.querySelectorAll('.cc-provider[data-mode]')) {
     card.addEventListener('click', () => { state.buildMode = card.dataset.mode; renderBuild(); });
   }
-  $('cc-build-propose').addEventListener('click', () => {
+  $('cc-build-propose').addEventListener('click', async () => {
     if (!aiReady()) { requireAiPrompt(); return; }
     if (state.build && state.build.build
-      && !window.confirm('Propose a new structure? This replaces the current structure and any pages built so far.')) return;
+      && !await confirmAction('Propose a new structure? This replaces the current structure and any pages built so far.', 'Replace course structure', true)) return;
     run('Proposing the week-by-week structure… this can take a minute or two', async () => {
       state.build = await api(base() + '/build/blueprint', { method: 'POST', json: { provider: state.provider, mode: state.buildMode } });
       renderBuild();
     }, 'Structure proposed. Review the weeks, move items if you like, then build the course.');
   });
-  $('cc-build-save').addEventListener('click', () => {
+  $('cc-build-save').addEventListener('click', async () => {
     const blueprint = state.build.build.blueprint;
-    if (state.build.ready && !window.confirm('Saving changes to the structure clears the pages built so far. Continue?')) return;
+    if (state.build.ready && !await confirmAction('Saving changes to the structure clears the pages built so far.', 'Save structure and clear pages', true)) return;
     run('Saving the structure…', async () => {
       const weeks = blueprint.weeks.map(w => ({ title: $(`cc-week-${w.number}`).value.trim() || w.title, theme: w.theme,
         objectives: w.objectives, hours: Number($(`cc-week-hours-${w.number}`).value) || null,
@@ -1549,8 +1635,8 @@
     if (!aiReady()) { requireAiPrompt(); return; }
     if (state.busy) { showError('Something is still running. Wait for it to finish, or cancel it at the top of the page.'); return; }
     const cost = await estimateText('build_' + state.build.build.mode, 1, { structure: 'current' });
-    if (!window.confirm('Build the course now? Progress shows at the top of the page, where you can cancel; '
-      + 'finished steps are kept.\n\n' + cost)) return;
+    if (!await confirmAction('Build the course now? Progress shows at the top of the page, where you can cancel; '
+      + 'finished steps are kept.\n\n' + cost, 'Build course')) return;
     run('Building the course…', buildCourse,
       'Course built. Review the pages below, then open it in HAX, download it or import it into Canvas.');
   });
@@ -1558,22 +1644,38 @@
     if (state.busy || !state.build || !state.build.ready || state.build.steps.length) return;
     const button = $('cc-build-open-hax');
     button.disabled = true;
+    $('cc-hax-preflight').hidden = true;
+    $('cc-hax-preflight-problems').replaceChildren();
     run('Preparing your course… approve the import in the HAX tab when it opens.', async () => {
       const result = await HaxHandoff.open({
         zipUrl: base() + '/documents/export?format=hax',
         title: $('cc-course-title').textContent,
         generatorUrl: window.location.origin + '/mentor',
+        kitId: 'course-' + state.build.theme,
       });
+      const problems = result.problems || [];
+      $('cc-hax-preflight').hidden = !problems.length;
+      $('cc-hax-preflight-summary').textContent = problems.some(problem => problem.severity === 'error')
+        ? 'The ZIP cannot be offered to HAX. Fix these errors before trying again.'
+        : 'The ZIP can be imported, but review these warnings; some content may not carry over.';
+      $('cc-hax-preflight-problems').replaceChildren(...problems.map(problem => el('li', {},
+        el('strong', { text: problem.severity === 'error' ? 'Error: ' : 'Warning: ' }),
+        problem.message, problem.path ? ` (${problem.path})` : '')));
       if (!result.ok) {
         const errors = {
           'popup-blocked': 'Allow popups for this app, then click Open in HAX again.',
           'download-failed': 'Could not prepare the course ZIP. Check your connection and sign-in, then try again.',
-          'too-large': 'This ZIP exceeds HAX Browser’s 100 MiB handoff limit.',
+          'too-large': 'This ZIP exceeds HAX’s default 50 MiB import limit.',
           'closed': 'The HAX tab was closed before the import finished.',
           'declined': 'You declined the import in HAX. No course ZIP was transferred.',
           'timeout': 'HAX did not finish the handoff in time. Keep both tabs open and try again.',
           'unsupported-version': 'HAX Browser does not support this handoff version.',
           'connection-lost': 'The connection to the HAX tab was lost. Try opening it again.',
+          'invalid-site': 'HAX’s site check found errors in this course ZIP. Review the import check below.',
+          'not-a-zip': 'The generated file is not a readable ZIP. Download it to inspect the package or try building again.',
+          'preflight-failed': 'The course ZIP could not be checked. Try again; Open in HAX is not offered without a successful check.',
+          'checker-unavailable': 'The official HAX checker could not run. Reload before trying Open in HAX again.',
+          'invalid-kit': 'The selected Kit is not available. Choose one of the offered HAX themes.',
         };
         throw new Error((errors[result.error] || 'HAX could not import the course site.')
           + ' You can still use Download course site (ZIP).');
@@ -1605,8 +1707,8 @@
     });
   });
 
-  $('cc-build-discard').addEventListener('click', () => {
-    if (!window.confirm('Discard the built course? The previews and downloads go back to your course with its revised documents.')) return;
+  $('cc-build-discard').addEventListener('click', async () => {
+    if (!await confirmAction('Discard the built course? The previews and downloads go back to your course with its revised documents.', 'Discard built course', true)) return;
     run('Discarding…', async () => {
       state.build = await api(base() + '/build', { method: 'DELETE' });
       renderBuild();
@@ -1625,8 +1727,8 @@
   $('cc-share-start').addEventListener('click', () => run('Creating the link…', async () => {
     renderShare(await api(base() + '/share', { method: 'POST', json: {} }));
   }, 'Link created. Anyone with it can read the plan and course site.'));
-  $('cc-share-stop').addEventListener('click', () => {
-    if (!window.confirm('Turn off sharing? The link stops working for everyone who has it.')) return;
+  $('cc-share-stop').addEventListener('click', async () => {
+    if (!await confirmAction('Turn off sharing? The link stops working for everyone who has it.', 'Turn off sharing', true)) return;
     run('Turning off sharing…', async () => {
       renderShare(await api(base() + '/share', { method: 'DELETE' }));
     }, 'Sharing is off. The old link no longer works.');
@@ -1649,8 +1751,8 @@
     if (!instruction) { showError('Write the instruction first.'); return; }
     if (!ids.length) { showError('Choose at least one page.'); return; }
     if (!aiReady()) { requireAiPrompt(); return; }
-    estimateText('bulk', ids.length).then(cost => {
-    if (ids.length > 1 && !window.confirm(`Revise ${ids.length} pages?\n\n${cost}`)) return;
+    estimateText('bulk', ids.length).then(async cost => {
+    if (ids.length > 1 && !await confirmAction(`Revise ${ids.length} pages?\n\n${cost}`, 'Revise selected pages')) return;
     run('Revising pages…', async () => {
       requireAi();
       for (const [index, id] of ids.entries()) {

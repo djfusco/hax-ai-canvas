@@ -1,0 +1,135 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/haxtheweb/kit-schema/main/schemas/handoff-message.schema.json",
+  "title": "Open in HAX handoff message",
+  "description": "One postMessage of the hax-handoff protocol, version 1. See SPEC.md, Open in HAX.",
+  "type": "object",
+  "required": ["protocol", "version", "type"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "protocol": { "const": "hax-handoff" },
+    "version": { "const": 1 },
+    "type": { "enum": ["ready", "offer", "consent", "payload", "result"] }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "ready" } } },
+      "then": {
+        "required": ["versions"],
+        "properties": {
+          "$schema": true,
+          "protocol": true,
+          "version": true,
+          "type": true,
+          "versions": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "integer", "minimum": 1 }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "offer" } } },
+      "then": {
+        "required": ["generator", "title", "format", "size"],
+        "properties": {
+          "$schema": true,
+          "protocol": true,
+          "version": true,
+          "type": true,
+          "generator": {
+            "type": "object",
+            "required": ["name", "url"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "maxLength": 100 },
+              "url": { "type": "string" }
+            }
+          },
+          "title": { "type": "string", "maxLength": 200 },
+          "format": { "const": "haxcms-zip" },
+          "size": { "type": "integer", "minimum": 1 },
+          "kit": {
+            "description": "Optional. Which Kit this site came from, so HAX can show its supplier. supplier is the address of the supplier definition and must be on the sender's own origin.",
+            "type": "object",
+            "required": ["supplier", "id"],
+            "additionalProperties": false,
+            "properties": {
+              "supplier": {
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https?://"
+              },
+              "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$" }
+            }
+          },
+          "lineage": {
+            "description": "Optional. Sent when the site is offered for remixing: where it came from, oldest first, ending with the sending site. The last entry's source must be on the sender's own origin. See SPEC.md, Lineage.",
+            "$ref": "https://raw.githubusercontent.com/haxtheweb/kit-schema/main/schemas/lineage.schema.json"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "consent" } } },
+      "then": {
+        "required": ["allowed"],
+        "properties": {
+          "$schema": true,
+          "protocol": true,
+          "version": true,
+          "type": true,
+          "allowed": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "payload" } } },
+      "then": {
+        "description": "data is a Blob or ArrayBuffer in a real message; JSON examples stand it in with a string.",
+        "required": ["data"],
+        "properties": {
+          "$schema": true,
+          "protocol": true,
+          "version": true,
+          "type": true,
+          "data": true
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "if": { "properties": { "type": { "const": "result" } } },
+      "then": {
+        "required": ["ok"],
+        "properties": {
+          "$schema": true,
+          "protocol": true,
+          "version": true,
+          "type": true,
+          "ok": { "type": "boolean" },
+          "name": { "type": "string" },
+          "error": {
+            "enum": [
+              "declined",
+              "too-large",
+              "not-a-zip",
+              "invalid-site",
+              "timeout",
+              "import-failed",
+              "license-forbids-remix"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "if": { "required": ["ok"], "properties": { "ok": { "const": true } } },
+        "then": { "required": ["name"], "not": { "required": ["error"] } },
+        "else": { "required": ["error"] }
+      }
+    }
+  ]
+}

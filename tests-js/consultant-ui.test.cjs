@@ -18,6 +18,10 @@ const SHOTS = process.env.CC_SCREENSHOTS || '';
 
 let playwright = null;
 try { playwright = require('playwright'); } catch (_) { /* optional */ }
+if (playwright && process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
+  const launch = playwright.chromium.launch.bind(playwright.chromium);
+  playwright.chromium.launch = options => launch({ ...options, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+}
 
 const SERVER = String.raw`
 import json, sys
@@ -140,10 +144,251 @@ function startApp(dataDir, extraEnv = {}) {
     child.on('exit', code => reject(new Error(`app exited ${code}: ${stderr}`)));
   });
 }
+async function acceptDialog(page) {
+  const dialog = page.locator('dialog[open]');
+  await dialog.waitFor();
+  const message = await dialog.locator('#cc-dialog-description').textContent();
+  await dialog.locator('button[type=submit]').click();
+  await dialog.waitFor({ state: 'detached' });
+  return message;
+}
 
 async function shot(page, name) {
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, name + '.png'), fullPage: true });
 }
+
+async function audit(page, label) {
+  if (!process.env.AXE_CORE_PATH) return;
+  await page.addScriptTag({ path: process.env.AXE_CORE_PATH });
+  const result = await page.evaluate(() => axe.run(document, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'] },
+  }));
+  assert.deepEqual(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), [], label);
+}
+
+test('callback and extension intake screens share accessible DDD chrome',
+  { skip: !playwright, timeout: 90000 }, async () => {
+    const app = await startApp(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-callback-ui-')));
+    let browser;
+    try {
+      browser = await playwright.chromium.launch();
+      const page = await browser.newPage();
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        for (const width of [360, 1280]) {
+          await page.setViewportSize({ width, height: 900 });
+          for (const route of ['openrouter/callback', 'canvas/callback', 'hax-lite/callback', 'import/extension']) {
+            await page.goto(`${ORIGIN}/mentor/${route}`);
+            await page.locator('.handoff').waitFor();
+            assert.equal(await page.locator('h1').count(), 1);
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+              `${route} fits ${width}px in ${colorScheme}`);
+            await audit(page, `${route}: ${colorScheme}, ${width}px`);
+          }
+        }
+      }
+    } finally {
+      if (browser) await browser.close();
+      app.kill();
+    }
+  });
+
+test('Kit entry selects an offered theme once and never exports automatically',
+  { skip: !playwright, timeout: 60000 }, async () => {
+    const app = await startApp(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-kit-theme-')));
+    const browser = await playwright.chromium.launch();
+    try {
+      const page = await browser.newPage();
+      const requests = [], themeWrites = [];
+      let selected = 'learn-two-theme';
+      page.on('request', request => {
+        if (/documents\/export|hax-preview|hax-lite\/start/.test(request.url())) requests.push(request.url());
+      });
+      await page.route('**/build', route => route.fulfill({ json: {
+        ready: false, build: null, steps: [], theme: selected,
+        themes: [{ id: 'learn-two-theme', name: 'Learn' }, { id: 'clean-one', name: 'Clean' }],
+      } }));
+      await page.route('**/site-theme', async route => {
+        selected = route.request().postDataJSON().theme;
+        themeWrites.push(selected);
+        await route.fulfill({ json: { theme: selected } });
+      });
+      await page.route('**/site-export-settings', route => route.fulfill({
+        json: { author: '', license: '', source: '', rights_confirmed: false },
+      }));
+      await page.goto(`${ORIGIN}/mentor?theme=clean-one`);
+      await page.locator('#cc-intake').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      assert.deepEqual(themeWrites, [], 'the entry URL alone does not modify a workspace');
+      await page.click('#tab-build');
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      assert.equal(await page.inputValue('#cc-build-theme'), 'clean-one');
+      assert.deepEqual(themeWrites, ['clean-one']);
+      assert.equal(new URL(page.url()).searchParams.has('theme'), false);
+      await page.selectOption('#cc-build-theme', 'learn-two-theme');
+      await page.waitForFunction(() => /Theme saved/.test(document.querySelector('#cc-status').textContent));
+      await page.click('#tab-course');
+      await page.click('#tab-build');
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      assert.equal(await page.inputValue('#cc-build-theme'), 'learn-two-theme');
+      assert.deepEqual(themeWrites, ['clean-one', 'learn-two-theme'], 'entry never overrides a later selection');
+      await page.goto(`${ORIGIN}/mentor?theme=${encodeURIComponent('https://untrusted.example/theme.js')}`);
+      await page.locator('#cc-intake').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      await page.click('#tab-build');
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      assert.deepEqual(themeWrites, ['clean-one', 'learn-two-theme'], 'unoffered query values are ignored');
+      assert.equal(await page.inputValue('#cc-build-theme'), 'learn-two-theme');
+      // A fresh Kit entry is also honored after import, before any Build-tab visit.
+      await page.goto(`${ORIGIN}/mentor?theme=clean-one`);
+      await page.locator('#cc-intake').waitFor({ state: 'visible' });
+      await page.fill('#cc-docs-title', 'Theme entry course');
+      await page.fill('#cc-docs-notes', 'Students learn how to make an argument from evidence.');
+      await page.click('#cc-docs-form button[type=submit]');
+      await page.locator('#cc-course').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      assert.equal(themeWrites.at(-1), 'clean-one');
+      assert.equal(themeWrites.length, 3);
+      assert.deepEqual(requests, [], 'entry never exports, previews or hands off a course automatically');
+    } finally {
+      await browser.close();
+      app.kill();
+    }
+  });
+
+test('DDD keyboard, dialogs, settings, partial/completed build and mobile dark mode',
+  { skip: !playwright, timeout: 90000 }, async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-ddd-ui-'));
+    const app = await startApp(dataDir);
+    const browser = await playwright.chromium.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+      const nativeDialogs = [], errors = [];
+      page.on('dialog', dialog => { nativeDialogs.push(dialog.message()); dialog.dismiss(); });
+      page.on('pageerror', error => errors.push(error.message));
+      let complete = false, saved = { author: '', license: '', source: '', rights_confirmed: false }, puts = 0;
+      let rejectSave = false;
+      await page.route('**/site-export-settings', async route => {
+        if (route.request().method() === 'PUT') {
+          puts++;
+          if (rejectSave) {
+            await route.fulfill({ status: 400, json: { error: 'Confirm permission before applying this license.' } });
+            return;
+          }
+          saved = route.request().postDataJSON();
+        }
+        await route.fulfill({ json: saved });
+      });
+      await page.route('**/build', route => route.fulfill({ json: {
+        ready: true, theme: 'learn-two-theme', themes: [{ id: 'learn-two-theme', name: 'Learn' }],
+        steps: complete ? [] : [{ id: 'week-1', label: 'Week one' }],
+        build: { mode: 'essential', pages: [] }, manual: [],
+      } }));
+      await page.goto(`${ORIGIN}/mentor`);
+      await page.locator('#cc-intake').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      await page.keyboard.press('Tab');
+      assert.equal(await page.locator('.skip-link').evaluate(node => node === document.activeElement), true);
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('#main-content').evaluate(node => node === document.activeElement), true);
+      await audit(page, 'light intake');
+      await page.click('#cc-ai-toggle');
+      await page.locator('[data-provider=openrouter]').focus();
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => document.querySelector('[data-provider=anthropic]').getAttribute('aria-checked') === 'true');
+      assert.equal(await page.locator('[role=radiogroup]').first().locator('[tabindex="0"]').count(), 1);
+      const heights = await page.locator('#cc-ai .cc-provider').evaluateAll(nodes => nodes.map(node => node.offsetHeight));
+      assert.equal(new Set(heights).size, 1, 'provider cards have equal heights');
+      await page.click('#cc-ai-toggle');
+
+      // Prompt: Escape cancels, restores focus and makes no workspace.
+      const before = await page.locator('#cc-workspace option').count();
+      await page.click('#cc-new');
+      await page.locator('#cc-dialog-input').waitFor();
+      assert.equal(await page.locator('#cc-dialog-input').evaluate(node => node === document.activeElement), true);
+      await audit(page, 'prompt dialog');
+      await page.keyboard.press('Escape');
+      await page.locator('dialog').waitFor({ state: 'detached' });
+      assert.equal(await page.locator('#cc-new').evaluate(node => node === document.activeElement), true);
+      assert.equal(await page.locator('#cc-workspace option').count(), before);
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      await page.click('#cc-new');
+      await page.fill('#cc-dialog-input', 'Test course');
+      await acceptDialog(page);
+      await page.waitForFunction(() => document.querySelector('#cc-workspace').selectedOptions[0].textContent === 'Test course');
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      await page.click('#cc-data summary');
+      await page.click('#cc-delete-course');
+      const cancel = page.locator('dialog button[type=button]');
+      await cancel.waitFor();
+      assert.equal(await cancel.evaluate(node => node === document.activeElement), true);
+      assert.equal(await page.locator('dialog .cc-btn-danger').textContent(), 'Delete course');
+      await page.keyboard.press('Shift+Tab');
+      assert.equal(await page.locator('dialog button[type=submit]').evaluate(node => node === document.activeElement), true, 'focus wraps inside modal');
+      await page.keyboard.press('Escape');
+      await page.locator('dialog').waitFor({ state: 'detached' });
+      assert.equal(await page.locator('#cc-delete-course').evaluate(node => node === document.activeElement), true);
+
+      await page.locator('#tab-course').focus();
+      await page.keyboard.press('End');
+      await page.locator('#cc-export-author:not(:disabled)').waitFor();
+      assert.equal(await page.locator('#tab-build').getAttribute('aria-selected'), 'true');
+      assert.equal(await page.locator('[role=tab][tabindex="0"]').count(), 1);
+      assert.equal(await page.locator('#cc-build-pages').isVisible(), true);
+      assert.equal(await page.locator('#cc-build-open-hax').isHidden(), true, 'partial-ready is not finished');
+      assert.equal(await page.locator('#cc-export-license').inputValue(), '');
+      assert.equal(puts, 0, 'loading does not implicitly save attribution or rights');
+      await page.fill('#cc-export-author', 'Faculty Example');
+      await page.selectOption('#cc-export-license', 'all-rights-reserved');
+      await page.fill('#cc-export-source', 'https://example.edu/source');
+      await page.check('#cc-export-rights');
+      assert.equal(puts, 0, 'editing requires explicit save');
+      await page.click('#cc-export-settings button[type=submit]');
+      await page.waitForFunction(() => /saved for future exports/.test(document.querySelector('#cc-export-settings-status').textContent));
+      assert.deepEqual(saved, { author: 'Faculty Example', license: 'all-rights-reserved',
+        source: 'https://example.edu/source', rights_confirmed: true });
+      assert.match(await page.locator('#cc-export-settings-help').textContent(), /does not grant public remix rights/);
+      rejectSave = true;
+      await page.click('#cc-export-settings button[type=submit]');
+      await page.locator('#cc-export-settings-error').waitFor({ state: 'visible' });
+      assert.match(await page.locator('#cc-export-settings-error').textContent(), /Confirm permission/);
+      rejectSave = false;
+      complete = true;
+      await page.click('#tab-course');
+      await page.click('#tab-build');
+      await page.locator('#cc-build-open-hax').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      await page.evaluate(() => { HaxHandoff.open = async options => {
+        globalThis.lastHandoff = options;
+        return { ok: false, error: 'invalid-site', problems: [{ severity: 'error', message: '<script>bad</script>', path: 'site.json' }] };
+      }; });
+      await page.click('#cc-build-open-hax');
+      await page.locator('#cc-hax-preflight').waitFor({ state: 'visible' });
+      assert.equal(await page.evaluate(() => lastHandoff.kitId), 'course-learn-two-theme');
+      assert.match(await page.locator('#cc-hax-preflight-problems').textContent(), /<script>bad<\/script>/);
+      assert.equal(await page.locator('#cc-hax-preflight-problems script').count(), 0);
+      await audit(page, 'light build and settings with preflight error');
+      await shot(page, 'ddd-build-light');
+      await page.setViewportSize({ width: 360, height: 800 });
+      await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'mobile build has no sideways scroll');
+      await audit(page, 'mobile dark build and settings');
+      await shot(page, 'ddd-build-dark-mobile');
+      await page.click('#tab-course');
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'mobile intake has no sideways scroll');
+      await audit(page, 'mobile dark intake');
+      await page.click('#cc-new');
+      await page.locator('dialog[open]').waitFor();
+      await audit(page, 'mobile dark dialog');
+      await shot(page, 'ddd-dialog-dark-mobile');
+      await page.keyboard.press('Escape');
+      assert.deepEqual(nativeDialogs, []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+      app.kill();
+    }
+  });
 
 test('instructor journey: model, export upload, course map, consultation, proposals',
   { skip: !playwright, timeout: 120000 }, async () => {
@@ -363,7 +608,7 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     const dialogs = [];
-    page.on('dialog', dialog => { dialogs.push(dialog.message()); dialog.accept(); });
+    page.on('dialog', () => assert.fail('native browser dialogs must not be used'));
     await page.goto(`${ORIGIN}/mentor`);
     await page.locator('#cc-intake').waitFor({ state: 'visible' });
     await page.click('#cc-ai-toggle');
@@ -401,6 +646,7 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
 
     // Quick AI version from the course screen: the progress panel shows each step and can cancel.
     await page.click('#cc-quick');
+    dialogs.push(await acceptDialog(page));
     await page.locator('#cc-progress').waitFor({ state: 'visible' });
     await page.waitForFunction(() => /now: Engagement/.test(document.querySelector('#cc-progress-steps').textContent));
     assert.match(await page.textContent('#cc-progress-steps'), /Purpose and learners ✓/);
@@ -412,6 +658,7 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     // The server finishes the cancelled turn; starting again resumes where it stopped.
     await page.waitForTimeout(4500);
     await page.click('#cc-quick');
+    dialogs.push(await acceptDialog(page));
     // The advisor stops at the plan: it proposes, and the instructor decides.
     await page.locator('#view-plan').waitFor({ state: 'visible', timeout: 60000 });
     assert.match(dialogs[0], /About 8–20 AI requests and [\d,]+–[\d,]+ tokens\./, 'quick confirm shows the estimate');
@@ -422,6 +669,7 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     assert.equal(await page.locator('#cc-plan-count').isHidden(), false, 'changes wait for the instructor');
     assert.equal(await page.locator('#cc-quick-continue').isHidden(), true, 'nothing to write until a change is accepted');
     await page.click('#cc-accept-all');
+    await acceptDialog(page);
     await page.locator('.cc-proposal .cc-tag:has-text("Accepted")').first().waitFor();
     assert.equal(await page.locator('.cc-proposal .cc-tag.ai').count(), 0, 'accepting is the instructor\'s decision');
     await page.click('#cc-quick-continue');
@@ -431,6 +679,7 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     await page.locator('.cc-document .cc-tag:has-text("Draft")').first().waitFor();
     assert.equal(await page.locator('.cc-document .cc-tag:has-text("Approved")').count(), 0);
     await page.click('#cc-approve-all');
+    await acceptDialog(page);
     await page.waitForFunction(() => document.querySelector('#cc-status').textContent.includes('All drafts approved'));
     assert.equal(await page.locator('.cc-document .cc-tag:has-text("Draft")').count(), 0);
     assert.equal(await page.locator('#cc-plan-count').isHidden(), true, 'no undecided changes remain');
@@ -492,6 +741,7 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     await visitor.click('text=Improvement plan');
     await visitor.locator('h1').first().waitFor();
     await page.click('#cc-share-stop');
+    await acceptDialog(page);
     await page.locator('#cc-share-start').waitFor({ state: 'visible' });
     assert.equal((await visitor.goto(shared)).status(), 404, 'turned-off link stops working');
     await visitor.context().close();
@@ -519,6 +769,7 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     assert.equal(await page.inputValue('#cc-week-1'), 'Foundations of cells');
     assert.equal(await page.locator('#cc-build-open-hax').isHidden(), true);
     await page.click('#cc-build-run');
+    await acceptDialog(page);
     await page.locator('#cc-build-pages').waitFor({ state: 'visible', timeout: 60000 });
     assert.match(await page.textContent('#cc-progress-time'), /^Finished after/);
     assert.equal(await page.textContent('#cc-build-run'), 'Built');

@@ -104,6 +104,7 @@ def _reset_for_new_course(state, model):
     state["documents"] = []
     state["consult_busy"] = None
     state.pop("hax_lite_pending", None)
+    state.pop("site_export", None)  # Permission for the previous course never applies to replacement content.
     design = state.get("design")
     if isinstance(design, dict):  # the understandings stay; evidence named the old course's graded work
         design["evidence"] = [e for e in design.get("evidence", []) if e.get("item_id") in model["assignments"]]
@@ -437,7 +438,7 @@ class MentorStore:
 
     def save_consultant_fields(self, owner, id, *, release=False, **fields):
         """Save plan/documents/consultation fields; optionally release the AI lease."""
-        allowed = {"consultation", "plan", "documents", "build", "site_theme", "design"}
+        allowed = {"consultation", "plan", "documents", "build", "site_theme", "design", "site_export"}
         if not set(fields) <= allowed:
             raise ValueError("Invalid consultant field.")
         values = {key: _object({"value": value})["value"] for key, value in fields.items()}
