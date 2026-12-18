@@ -102,8 +102,14 @@ class ConsultApiTests(unittest.TestCase):
     def test_failures_release_the_lease_and_hide_provider_text(self):
         self.import_course()
         self.ai(RuntimeError("upstream said sk-live-secret"), reply("Recovered."))
-        error = self.post(self.base + "/consult", {"mode": "opening", "provider": "openai"}, expected=502)["error"]
+        with self.assertLogs(web.app.logger, level="WARNING") as logs:
+            failure = self.post(self.base + "/consult", {"mode": "opening", "provider": "openai"}, expected=502)
+        error = failure["error"]
         self.assertNotIn("sk-live-secret", error)
+        self.assertEqual(failure["code"], "CONSULTATION_FAILED")
+        self.assertRegex(failure["request_id"], r"^[a-f0-9]{16}$")
+        self.assertIn("reference=" + failure["request_id"], " ".join(logs.output))
+        self.assertNotIn("sk-live-secret", " ".join(logs.output))
         self.assertFalse(self.client.get(self.base + "/consult").json["busy"])
         view = self.post(self.base + "/consult", {"mode": "opening", "provider": "openai"})
         self.assertEqual(view["messages"][-1]["content"], "Recovered.")

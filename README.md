@@ -151,6 +151,18 @@ proposal, in the plan ("To do by hand in Canvas"), on the build screen and in
 the built course's instructor section, so a revised syllabus is not mistaken
 for a Canvas course that already matches it.
 
+**If Quick AI loses its connection.** A failed browser response does not prove
+the server failed to save the turn. Quick AI makes one read-only state check
+and continues only when the saved turn count advanced and that topic is complete.
+It never automatically resends the failed AI step. Otherwise it stops with
+saved-progress guidance; wait if the server is still working, then run Quick AI
+again on the same course. Completed topics are skipped; do not reimport or delete
+the course to recover. Server-authored consultation failures include a safe
+reference matching a `Consultation failed reference=...` deployment log entry.
+A JSON 502 can describe a provider or response-validation error; an HTML 502
+can come from a gateway. `ERR_NETWORK_CHANGED` is a browser connection failure,
+not evidence of a particular provider failure or timeout.
+
 **Deleting data.** "Delete this course" removes a course and everything made
 from it; "Delete all my courses and saved AI keys" removes everything stored
 for the person. An account can hold up to 25 courses. Replacing a course

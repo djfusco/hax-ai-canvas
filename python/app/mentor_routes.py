@@ -967,7 +967,11 @@ def create_mentor_blueprint(root_provider):
                     pass  # every topic is done
         except consult.ConsultationError as exc:
             store().release_consult(g.owner, workspace_id)
-            return jsonify({"error": redact(str(exc))[:500]}), 502
+            reference = secrets.token_hex(8)
+            current_app.logger.warning("Consultation failed reference=%s mode=%s provider=%s error_type=%s",
+                                       reference, mode, resolved[0], type(exc).__name__)
+            return jsonify({"error": redact(str(exc))[:500], "code": "CONSULTATION_FAILED",
+                            "request_id": reference}), 502
         except Exception:
             store().release_consult(g.owner, workspace_id)
             raise

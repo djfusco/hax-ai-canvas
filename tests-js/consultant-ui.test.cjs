@@ -166,6 +166,117 @@ async function audit(page, label) {
   assert.deepEqual(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), [], label);
 }
 
+async function prepareQuickCourse(page) {
+  await page.goto(`${ORIGIN}/mentor`);
+  await page.locator('#cc-intake').waitFor({ state: 'visible' });
+  await page.click('#cc-ai-toggle');
+  await page.click('.cc-provider[data-provider="openai"]');
+  await page.fill('#cc-key', 'sk-test-only-fixture-key');
+  await page.click('#cc-key-form button[type=submit]');
+  await page.locator('#cc-models').waitFor({ state: 'visible' });
+  await page.selectOption('#cc-model', 'gpt-4o');
+  await page.click('#cc-model-use');
+  await page.waitForFunction(() => document.querySelector('#cc-ai-label').textContent.includes('gpt-4o'));
+  await page.fill('#cc-docs-title', 'Network recovery fixture');
+  await page.fill('#cc-docs-notes', 'A synthetic course about evaluating evidence.');
+  await page.click('#cc-docs-form button[type=submit]');
+  await page.locator('#cc-course').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+}
+
+test('Quick AI recovers a saved turn after a lost response without repeating the topic',
+  { skip: !playwright, timeout: 90000 }, async () => {
+    const app = await startApp(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-quick-recovery-')));
+    let browser;
+    try {
+      browser = await playwright.chromium.launch();
+      const page = await browser.newPage();
+      await prepareQuickCourse(page);
+      let posts = 0, gets = 0, dropped = false;
+      await page.route('**/consult', async route => {
+        if (route.request().method() === 'POST') {
+          posts++;
+          if (!dropped) {
+            dropped = true;
+            const response = await route.fetch(); // the real route saves the fake AI's turn
+            assert.equal(response.status(), 200);
+            await route.abort('internetdisconnected'); // only the response is lost
+            return;
+          }
+        } else gets++;
+        await route.continue();
+      });
+      await page.click('#cc-quick');
+      await acceptDialog(page);
+      await page.waitForFunction(() => document.querySelector('#cc-status').textContent.includes('The advisor has finished'));
+      assert.equal(posts, 6, 'the saved first topic must not produce a second AI POST');
+      assert.ok(gets >= 2, 'lost response is reconciled with a read-only GET');
+      assert.equal(await page.locator('#cc-error').isHidden(), true);
+      const state = await page.evaluate(async () => {
+        const workspaces = await (await fetch('/mentor/api/workspaces')).json();
+        return (await (await fetch(`/mentor/api/workspaces/${workspaces[0].id}/consult`)).json()).state;
+      });
+      assert.equal(state.turns, 6);
+      assert.ok(Object.values(state.topics).every(t => ['covered', 'skipped'].includes(t.status)));
+      assert.ok(state.proposals.every(p => p.status === 'proposed'), 'recovery never accepts proposals');
+    } finally {
+      if (browser) await browser.close();
+      app.kill();
+    }
+  });
+
+test('Quick AI reports interrupted, busy, authored and proxy failures without replaying POSTs',
+  { skip: !playwright, timeout: 90000 }, async () => {
+    const app = await startApp(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-quick-failures-')));
+    let browser;
+    try {
+      browser = await playwright.chromium.launch();
+      for (const kind of ['network', 'busy', 'authored', 'proxy']) {
+        const context = await browser.newContext();
+        const page = await context.newPage();
+        await prepareQuickCourse(page);
+        let posts = 0, gets = 0;
+        await page.route('**/consult', async route => {
+          if (route.request().method() === 'POST') {
+            posts++;
+            if (kind === 'authored') {
+              await route.fulfill({ status: 502, json: { error: 'The AI provider is limiting requests right now.',
+                code: 'CONSULTATION_FAILED', request_id: '1234567890abcdef' } });
+            } else if (kind === 'proxy') {
+              await route.fulfill({ status: 502, contentType: 'text/html',
+                body: '<html>private gateway diagnostic text</html>' });
+            } else await route.abort('internetdisconnected');
+            return;
+          }
+          gets++;
+          if (kind === 'busy' && gets > 1) {
+            const response = await route.fetch();
+            await route.fulfill({ json: { ...await response.json(), busy: true } });
+          } else await route.continue();
+        });
+        await page.click('#cc-quick');
+        await acceptDialog(page);
+        await page.waitForFunction(() => document.querySelector('#cc-progress-time').textContent.startsWith('Stopped'));
+        const error = await page.locator('#cc-error').textContent();
+        assert.equal(posts, 1, `${kind}: the browser must never retry the failed AI step`);
+        assert.doesNotMatch(error, /Failed to fetch|private gateway diagnostic/);
+        if (kind === 'authored') {
+          assert.match(error, /provider is limiting requests/);
+          assert.match(error, /1234567890abcdef/);
+          assert.equal(gets, 1, 'an authored failure is not an ambiguous lost response');
+        } else {
+          assert.equal(gets, 2, 'ambiguous failure gets exactly one read-only state check');
+          assert.match(error, kind === 'busy' ? /server is still working/ : /saved progress/);
+        }
+        assert.equal(await page.locator('body').getAttribute('aria-busy'), null);
+        await context.close();
+      }
+    } finally {
+      if (browser) await browser.close();
+      app.kill();
+    }
+  });
+
 test('callback and extension intake screens share accessible DDD chrome',
   { skip: !playwright, timeout: 90000 }, async () => {
     const app = await startApp(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-callback-ui-')));

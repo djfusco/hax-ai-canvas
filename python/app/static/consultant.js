@@ -55,20 +55,12 @@
       init.body = options.form;
     }
     if (state.job && state.job.controller) init.signal = state.job.controller.signal; // Cancel stops waiting
-    let response;
     try {
-      response = await fetch(path, init);
+      return await ConsultantRequests.request(path, init);
     } catch (error) {
       if (error.name === 'AbortError') throw new Error(CANCELLED);
       throw error;
     }
-    const body = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const error = new Error(body.error || `Request failed (${response.status}).`);
-      error.status = response.status;
-      throw error;
-    }
-    return body;
   }
 
   /** Run one task at a time with a status line. Resolves true on success. */
@@ -714,7 +706,8 @@
    */
   async function quickVersion() {
     requireAi();
-    const ws = () => `/mentor/api/workspaces/${state.workspace.id}`;
+    const workspaceId = state.workspace.id;
+    const ws = () => `/mentor/api/workspaces/${workspaceId}`;
     startJob('Quick AI version', ['Consultation: the advisor works through each topic']);
     try {
       // 1. The advisor works through every topic not yet covered.
@@ -731,7 +724,35 @@
         const label = view.topics.find(t => t.id === current).label;
         jobStep(0, `now: ${label}. ${topicLine(current)}`);
         status(`Quick AI version: advising on ${label}…`);
-        view = await api(ws() + '/consult', { method: 'POST', json: { mode: 'auto', provider: state.provider } });
+        try {
+          view = await api(ws() + '/consult', { method: 'POST', json: { mode: 'auto', provider: state.provider } });
+        } catch (error) {
+          if (error.message === CANCELLED) throw error;
+          if (error.ambiguous) {
+            jobStep(0, `Connection interrupted on ${label}. Checking saved progress without repeating the AI request…`);
+            let checked;
+            try {
+              checked = await ConsultantRequests.recoverAutoTurn({
+                before: view, topic: current, signal: state.job.controller.signal,
+                read: () => api(ws() + '/consult'),
+              });
+            } catch (checkError) {
+              if (checkError.message === CANCELLED || checkError.name === 'AbortError') throw new Error(CANCELLED);
+              error.message += ' Saved progress could not be checked.';
+            }
+            if (checked && checked.recovered) {
+              view = checked.view;
+            } else {
+              error.message += checked && checked.view && checked.view.busy
+                ? ' The server is still working on this turn. Wait for it to finish, then click Quick AI version again.'
+                : ' Completed topics are saved. When the connection is stable, click Quick AI version again to continue from saved progress.';
+              throw error;
+            }
+          } else {
+            error.message += ' Completed topics are saved. Resolve the reported issue, then click Quick AI version again to continue.';
+            throw error;
+          }
+        }
         state.consult = view;
       }
       jobStep(0, topicLine(null));
