@@ -52,10 +52,10 @@ Design: [`docs/superpowers/specs/2026-11-09-course-consultant.md`](docs/superpow
    settings) and rubrics arrive as new, unpublished "(revised)" items in one
    module, and nothing already in the course changes.
 7. **The course site.** The whole course in module order, using approved
-   revised versions in place of originals. **Preview course site** opens it in
-   a new tab; **Preview in HAX theme** renders it with the selected HAX theme (Learn Two by default) in
-   the browser (sandboxed, no HAX server); **Download course site (ZIP)** is a
-   static HAX site plus an offline preview.
+   revised versions in place of originals. In Build, expand **Other options**
+   for read-only previews: **Preview content here** checks content (including
+   instructor material); **Preview HAX appearance** checks the student-facing
+   theme without importing or editing. Neither is the Open in HAX action.
 8. **Build the course.** The AI turns the course, consultation, plan and revised
    documents into a finished week-by-week course that follows standard
    course-design practice (backward design, alignment, a steady weekly rhythm,
@@ -77,8 +77,12 @@ Design: [`docs/superpowers/specs/2026-11-09-course-consultant.md`](docs/superpow
    move items) before building; afterwards edit, revise or restore any page.
    Both previews, the ZIP downloads and the Canvas import file (one module per
    section, for a new course) all use the built course.
-   **Open in HAX** appears beside the downloads once every build step is complete.
-   It opens [HAX Browser](https://browser.hax.cloud/) in a new tab and, after the
+   **Open in HAX** is the main action at the top of Build, not buried in the page
+   list. It stays visible with readiness guidance and enables once every build
+   step is complete. After building, the screen brings it into view and collapses
+   the rebuild settings. **Other options** stays collapsed until needed and
+   explains previews, downloads, attribution, and advanced HAX Lite publishing.
+   **Open in HAX** opens [HAX Browser](https://browser.hax.cloud/) in a new tab and, after the
    person approves the import there, transfers the student-facing HAX ZIP directly
    between tabs using `hax-handoff` v1. Instructor-only pages are excluded; the
    selected theme and included pictures travel with the site. This creates an
@@ -86,7 +90,8 @@ Design: [`docs/superpowers/specs/2026-11-09-course-consultant.md`](docs/superpow
    tabs open during the transfer and allow popups for Course Consultant. The
    importer limit is 50 MiB by default (the protocol ceiling is 100 MiB); downloading
    the ZIP remains available as a fallback.
-   **Publish to HAX Lite** (step 5) copies the course site into the person's HAX Lite account
+   **Other options → Connect my HAX Lite server** is only for someone with a
+   separate HAX Lite server address and account—not browser.hax.cloud. It copies the course site into that account
    as a new site, using HAX Lite's "connect and approve" flow: the person approves on their
    HAX Lite; Course Consultant's server exchanges the approval for a one-use pass, uploads the
    course-site ZIP and waits for the import. The pass is kept only for that request.

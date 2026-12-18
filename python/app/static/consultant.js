@@ -648,6 +648,7 @@
     const job = state.job;
     $('cc-progress').hidden = !job;
     if (!job) return;
+    $('cc-progress').dataset.finished = String(Boolean(job.finished));
     const now = job.finished || Date.now();
     $('cc-progress-title').textContent = job.title;
     $('cc-progress-time').textContent = job.finished
@@ -1503,6 +1504,10 @@
     }
   }
 
+  function buildFinished(view) {
+    return Boolean(view && view.ready && view.build && Array.isArray(view.steps) && !view.steps.length);
+  }
+
   function renderBuild() {
     const view = state.build;
     if (!view) return;
@@ -1517,9 +1522,24 @@
     const blueprint = build && build.blueprint;
     $('cc-build-structure').hidden = !blueprint;
     $('cc-build-pages').hidden = !view.ready;
-    const finished = Boolean(view.ready && build && !view.steps.length);
-    $('cc-build-open-hax').hidden = !finished;
-    $('cc-build-open-hax-help').hidden = !finished;
+    const finished = buildFinished(view);
+    $('cc-build-title').textContent = finished ? 'Your finished course' : 'Build the course';
+    $('cc-build-intro').hidden = finished;
+    $('cc-build-open-hax').disabled = !finished;
+    $('cc-build-delivery').dataset.ready = String(finished);
+    $('cc-build-delivery-state').textContent = finished
+      ? 'Ready to open. All build steps are complete.'
+      : view.ready && view.steps.length
+        ? `${plural(view.steps.length, 'build step')} left. Finish the build below to enable Open in HAX.`
+        : 'Complete the build steps below to enable Open in HAX.';
+    $('cc-build-downloads').hidden = !view.ready;
+    const setup = $('cc-build-setup');
+    if (state.buildSetupWorkspace !== state.workspace.id || state.buildWasFinished !== finished) {
+      setup.open = !finished;
+      state.buildSetupWorkspace = state.workspace.id;
+      state.buildWasFinished = finished;
+    }
+    $('cc-build-setup-label').textContent = finished ? 'Rebuild or adjust the course' : 'Build steps';
     $('cc-build-propose').textContent = blueprint ? 'Propose a new structure' : 'Propose the week-by-week structure';
     const manual = view.manual || [];
     $('cc-build-manual').hidden = !manual.length;
@@ -1653,6 +1673,7 @@
       throw error;
     }
     renderBuild();
+    if (buildFinished(state.build)) $('cc-build-delivery').scrollIntoView({ block: 'start' });
   }
 
   for (const card of document.querySelectorAll('.cc-provider[data-mode]')) {
@@ -1694,7 +1715,7 @@
     if (!await confirmAction('Build the course now? Progress shows at the top of the page, where you can cancel; '
       + 'finished steps are kept.\n\n' + cost, 'Build course')) return;
     run('Building the course…', buildCourse,
-      'Course built. Review the pages below, then open it in HAX, download it or import it into Canvas.');
+      'Course built. Use Open in HAX at the top to continue editing. Previews and downloads are under Other options.');
   });
   $('cc-build-open-hax').addEventListener('click', () => {
     if (state.busy || !state.build || !state.build.ready || state.build.steps.length) return;
@@ -1734,10 +1755,10 @@
           'invalid-kit': 'The selected Kit is not available. Choose one of the offered HAX themes.',
         };
         throw new Error((errors[result.error] || 'HAX could not import the course site.')
-          + ' You can still use Download course site (ZIP).');
+          + ' You can still use Other options → Download course site (ZIP).');
       }
     }, 'Your course copy is open in HAX. Continue in the HAX tab; changes there do not update this course.')
-      .finally(() => { button.disabled = false; });
+      .finally(() => { button.disabled = !buildFinished(state.build); });
   });
   // Publish to HAX Lite: the server checks the HAX Lite, keeps the approval details, and sends the
   // browser to HAX Lite to approve; HAX Lite returns to /mentor/hax-lite/callback to finish.

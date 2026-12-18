@@ -166,6 +166,15 @@ async function audit(page, label) {
   assert.deepEqual(result.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), [], label);
 }
 
+async function openBuildOptions(page, attribution = false) {
+  if (!await page.locator('#cc-build-other-options').evaluate(node => node.open)) {
+    await page.locator('#cc-build-other-options > summary').click();
+  }
+  if (attribution && !await page.locator('#cc-build-attribution').evaluate(node => node.open)) {
+    await page.locator('#cc-build-attribution > summary').click();
+  }
+}
+
 async function prepareQuickCourse(page) {
   await page.goto(`${ORIGIN}/mentor`);
   await page.locator('#cc-intake').waitFor({ state: 'visible' });
@@ -472,6 +481,7 @@ test('Kit entry selects an offered theme once and never exports automatically',
       assert.equal(await page.inputValue('#cc-build-theme'), 'clean-one');
       assert.deepEqual(themeWrites, ['clean-one']);
       assert.equal(new URL(page.url()).searchParams.has('theme'), false);
+      await openBuildOptions(page);
       await page.selectOption('#cc-build-theme', 'learn-two-theme');
       await page.waitForFunction(() => /Theme saved/.test(document.querySelector('#cc-status').textContent));
       await page.click('#tab-course');
@@ -499,6 +509,102 @@ test('Kit entry selects an offered theme once and never exports automatically',
       assert.deepEqual(requests, [], 'entry never exports, previews or hands off a course automatically');
     } finally {
       await browser.close();
+      app.kill();
+    }
+  });
+
+test('Open in HAX is the primary above-the-fold action with explained secondary options',
+  { skip: !playwright, timeout: 90000 }, async () => {
+    const app = await startApp(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-build-actions-')));
+    let browser;
+    try {
+      browser = await playwright.chromium.launch();
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+      let complete = false;
+      await page.route('**/build', route => route.fulfill({ json: {
+        ready: true, theme: 'learn-two-theme', themes: [{ id: 'learn-two-theme', name: 'Learn Two' }],
+        steps: complete ? [] : [{ id: 'week-1', label: 'Week one' }],
+        build: { mode: 'essential', pages: Array.from({ length: 40 }, (_, i) => ({
+          id: `page-${i}`, title: `Review page ${i + 1}`, html: '<p>Saved synthetic course content.</p>',
+          audience: 'student', built_by: 'instructor', week: 1, kind: 'page',
+        })) }, manual: [],
+      } }));
+      await page.goto(`${ORIGIN}/mentor`);
+      await page.locator('#cc-intake').waitFor({ state: 'visible' });
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      await page.click('#tab-build');
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      assert.equal(await page.locator('#cc-build-open-hax').count(), 1);
+      assert.equal(await page.locator('#cc-build-open-hax').isVisible(), true);
+      assert.equal(await page.locator('#cc-build-open-hax').isDisabled(), true);
+      assert.match(await page.textContent('#cc-build-delivery-state'), /1 build step left/);
+      assert.equal(await page.locator('#cc-build-setup').evaluate(node => node.open), true);
+      assert.equal(await page.locator('#cc-build-other-options').evaluate(node => node.open), false);
+      assert.equal(await page.locator('#cc-build-preview').isHidden(), true);
+      assert.equal(await page.locator('#cc-hax-lite-open').isHidden(), true);
+      await page.evaluate(() => {
+        HaxHandoff.open = async options => { globalThis.handoffOptions = options; return { ok: true, name: 'fixture' }; };
+        document.getElementById('cc-build-open-hax').click();
+      });
+      assert.equal(await page.evaluate(() => Boolean(globalThis.handoffOptions)), false,
+        'incomplete builds must not open a tab or start a handoff');
+      complete = true;
+      await page.click('#tab-course');
+      await page.click('#tab-build');
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      assert.equal(await page.locator('#cc-build-open-hax').isEnabled(), true);
+      assert.equal(await page.locator('#cc-build-setup').evaluate(node => node.open), false);
+      assert.match(await page.textContent('#cc-build-delivery-state'), /All build steps are complete/);
+      assert.equal(await page.locator('#cc-build-list .cc-build-page').count(), 40);
+      assert.equal(await page.locator('#cc-build-open-hax').evaluate(button =>
+        Boolean(button.closest('#cc-build-delivery'))
+        && !button.closest('#cc-build-pages') && !button.closest('details')), true);
+      for (const [width, colorScheme, height] of [[1280, 'light', 900], [360, 'dark', 667]]) {
+        await page.setViewportSize({ width, height });
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await page.evaluate(() => scrollTo(0, 0));
+        await page.waitForFunction(() => scrollY === 0);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `hax-primary-${colorScheme}-${width}.png`) });
+        const placement = await page.locator('#cc-build-open-hax').evaluate(button => {
+          const r = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return { top: r.top, bottom: r.bottom, viewport: innerHeight, hit: hit && (hit.id || hit.localName),
+            visible: r.top >= 0 && r.bottom <= innerHeight && button.contains(hit) };
+        });
+        assert.equal(placement.visible, true,
+          `primary action is visible and unobscured at ${width}px without scrolling: ${JSON.stringify(placement)}`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          'long build content must not cause sideways scrolling');
+        await audit(page, `primary HAX action: ${colorScheme}, ${width}px`);
+      }
+      await page.click('#cc-build-open-hax');
+      await page.waitForFunction(() => document.querySelector('#cc-status').textContent.includes('Your course copy is open in HAX'));
+      assert.equal(await page.evaluate(() => handoffOptions.kitId), 'course-learn-two-theme');
+      await page.locator('#cc-build-other-options > summary').focus();
+      await page.keyboard.press('Enter');
+      await page.locator('#cc-build-preview').waitFor({ state: 'visible' });
+      assert.match(await page.textContent('#cc-build-preview-title'), /Preview without editing/);
+      assert.match(await page.textContent('#cc-build-downloads'), /not a HAX Browser import/);
+      assert.match(await page.textContent('#cc-hax-lite-option-title'), /own HAX Lite server/);
+      assert.equal(await page.locator('#cc-hax-lite-open').evaluate(node => node.classList.contains('cc-btn-quiet')), true);
+      await page.click('#cc-hax-lite-open');
+      await page.locator('#cc-hax-lite-address').waitFor({ state: 'visible' });
+      await page.click('#cc-hax-lite-cancel');
+      assert.equal(await page.locator('#cc-hax-lite').isHidden(), true);
+      await audit(page, 'expanded secondary destinations on a dark phone');
+      // Manually reopening completed build settings must not immediately close them.
+      await page.locator('#cc-build-setup > summary').click();
+      await page.click('.cc-provider[data-mode=full]');
+      assert.equal(await page.locator('#cc-build-setup').evaluate(node => node.open), true);
+      complete = false;
+      await page.click('#tab-course');
+      await page.click('#tab-build');
+      await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+      assert.equal(await page.locator('#cc-build-open-hax').isDisabled(), true);
+      assert.equal(await page.locator('#cc-build-setup').evaluate(node => node.open), true);
+    } finally {
+      if (browser) await browser.close();
       app.kill();
     }
   });
@@ -578,11 +684,13 @@ test('DDD keyboard, dialogs, settings, partial/completed build and mobile dark m
 
       await page.locator('#tab-course').focus();
       await page.keyboard.press('End');
+      await openBuildOptions(page, true);
       await page.locator('#cc-export-author:not(:disabled)').waitFor();
       assert.equal(await page.locator('#tab-build').getAttribute('aria-selected'), 'true');
       assert.equal(await page.locator('[role=tab][tabindex="0"]').count(), 1);
       assert.equal(await page.locator('#cc-build-pages').isVisible(), true);
-      assert.equal(await page.locator('#cc-build-open-hax').isHidden(), true, 'partial-ready is not finished');
+      assert.equal(await page.locator('#cc-build-open-hax').isVisible(), true, 'the primary destination stays discoverable');
+      assert.equal(await page.locator('#cc-build-open-hax').isDisabled(), true, 'partial-ready is not finished');
       assert.equal(await page.locator('#cc-export-license').inputValue(), '');
       assert.equal(puts, 0, 'loading does not implicitly save attribution or rights');
       await page.fill('#cc-export-author', 'Faculty Example');
@@ -937,6 +1045,7 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     assert.equal(await page.locator('#view-docs #cc-docs-preview').count(), 0);
     await page.click('#cc-docs-next');
     await page.locator('#view-build').waitFor({ state: 'visible' });
+    await openBuildOptions(page);
     const [site] = await Promise.all([context.waitForEvent('page'), page.click('#cc-build-preview')]);
     await site.waitForLoadState();
     assert.match(await site.content(), /Private student-view preview/);
@@ -977,8 +1086,8 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
 
     // Share a read-only link (step 5); a visitor without the instructor's cookies can open it.
     await page.click('#tab-build');
-    assert.equal(await page.locator('#cc-hax-lite-open').isVisible(), true, 'publishing is offered before a build too');
-    assert.equal(await page.locator('#cc-build-open-hax').isHidden(), true, 'Open in HAX requires a finished build');
+    assert.equal(await page.locator('#cc-hax-lite-open').isVisible(), true, 'advanced publishing remains available under Other options');
+    assert.equal(await page.locator('#cc-build-open-hax').isDisabled(), true, 'Open in HAX requires a finished build');
     await page.click('#cc-share summary');
     await page.click('#cc-share-start');
     await page.locator('#cc-share-on').waitFor({ state: 'visible' });
@@ -1014,13 +1123,21 @@ test('quick AI version, site preview and asking for changes', { skip: !playwrigh
     await page.click('#cc-build-save');
     await page.waitForFunction(() => document.querySelector('#cc-status').textContent.includes('Structure saved'));
     assert.equal(await page.inputValue('#cc-week-1'), 'Foundations of cells');
-    assert.equal(await page.locator('#cc-build-open-hax').isHidden(), true);
+    assert.equal(await page.locator('#cc-build-open-hax').isDisabled(), true);
     await page.click('#cc-build-run');
     await acceptDialog(page);
     await page.locator('#cc-build-pages').waitFor({ state: 'visible', timeout: 60000 });
     assert.match(await page.textContent('#cc-progress-time'), /^Finished after/);
     assert.equal(await page.textContent('#cc-build-run'), 'Built');
     assert.equal(await page.locator('#cc-build-open-hax').isVisible(), true);
+    await page.waitForFunction(() => !document.body.hasAttribute('aria-busy'));
+    assert.equal(await page.locator('#cc-build-start').isHidden(), true, 'finished build controls collapse');
+    assert.equal(await page.locator('#cc-progress').evaluate(node => getComputedStyle(node).position), 'static',
+      'a finished progress panel must not obscure the primary action');
+    assert.equal(await page.locator('#cc-build-open-hax').evaluate(node => {
+      const r = node.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight;
+    }), true, 'finishing a build brings Open in HAX into view');
     // A cross-origin receiver exercises the real popup, authenticated ZIP fetch and Blob transfer.
     // No external service or actual course data is used by this regression test.
     await context.route('https://browser.hax.cloud/**', route => route.fulfill({

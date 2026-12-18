@@ -362,26 +362,76 @@
 
     <!-- 5. Build the finished course -->
     <section id="view-build" role="tabpanel" aria-labelledby="tab-build" hidden>
-      <div class="cc-head">
-        <div><h1>Build the course</h1>
-          <p class="cc-muted">The AI turns your course, the consultation, the plan and the revised documents into a
-            finished week-by-week course: a home page, a Start here page, a course schedule, an overview and checklist
-            for every week, and an instructor section that students don't see. Once built, both previews, the
-            downloads and the Canvas import file all use the built course.</p></div>
-        <div class="cc-row">
-          <a id="cc-build-preview" class="cc-btn cc-btn-quiet" href="#" target="_blank" rel="noopener">Preview course site ↗</a>
-          <button type="button" class="cc-btn cc-btn-quiet cc-hax-preview">Preview in HAX theme ↗</button>
-          <label for="cc-build-theme" class="cc-sr">HAX theme</label>
-          <select id="cc-build-theme" class="cc-build-theme" title="Theme for the HAX preview and the downloaded course site"></select>
-          <button id="cc-hax-lite-open" type="button" class="cc-btn" aria-expanded="false"
-            aria-controls="cc-hax-lite">Publish to HAX Lite</button>
+      <h1 id="cc-build-title">Build the course</h1>
+      <p id="cc-build-intro" class="cc-muted">Build your finished course, then open it in HAX Browser to keep editing.</p>
+      <section id="cc-build-delivery" class="cc-card cc-build-delivery" aria-labelledby="cc-build-delivery-title">
+        <div class="cc-build-delivery-copy">
+          <h2 id="cc-build-delivery-title">Open your course in HAX</h2>
         </div>
-      </div>
-        <form id="cc-hax-lite" class="cc-card cc-hax-lite" hidden>
-          <h2>Publish to HAX Lite</h2>
-          <p class="cc-muted">Copies the course site (the built course, or your course as it is if you have not built it yet) into your HAX Lite account as a new site, which you then edit in HAX
-            Lite. You approve it on your HAX Lite; no password or token is typed here. Publishing again creates a new
-            site rather than updating this one.</p>
+        <button id="cc-build-open-hax" type="button" class="cc-btn cc-build-primary" disabled
+          aria-describedby="cc-build-delivery-state cc-build-open-hax-help">Open in HAX ↗</button>
+        <p id="cc-build-delivery-state" class="cc-build-delivery-help" role="status" aria-live="polite">Complete the build steps below to enable Open in HAX.</p>
+        <p id="cc-build-open-hax-help" class="cc-muted cc-build-delivery-help">Copy your student-facing course to
+          <strong>browser.hax.cloud</strong> and keep editing there. Approve the import in the new tab—no download
+          is needed. This does not publish a public website or sync later changes. Instructor-only pages are excluded.</p>
+        <section id="cc-hax-preflight" class="cc-banner cc-build-delivery-help" aria-labelledby="cc-hax-preflight-title" hidden>
+          <h3 id="cc-hax-preflight-title">HAX import check</h3>
+          <p id="cc-hax-preflight-summary" role="status" aria-live="polite"></p>
+          <ul id="cc-hax-preflight-problems" class="cc-list"></ul>
+        </section>
+      </section>
+
+      <details id="cc-build-other-options" class="cc-card cc-build-other-options">
+        <summary>Other options: previews, downloads and HAX Lite</summary>
+        <p class="cc-muted">You do not need these to open your finished course in HAX Browser.</p>
+        <section aria-labelledby="cc-build-preview-title">
+          <h3 id="cc-build-preview-title">Preview without editing</h3>
+          <div class="cc-build-option">
+            <div><strong>Check the content here</strong>
+              <p class="cc-muted">A read-only preview in Course Consultant. Includes your instructor-only section.
+                It does not send a site to HAX Browser.</p></div>
+            <a id="cc-build-preview" class="cc-btn cc-btn-quiet" href="#" target="_blank" rel="noopener">Preview content here ↗</a>
+          </div>
+          <div class="cc-build-option">
+            <div><strong>Check the HAX appearance</strong>
+              <p class="cc-muted">A temporary, read-only student view with your selected theme.
+                Use this to check the look, not to edit or import the site.</p>
+              <label for="cc-build-theme">Course appearance</label>
+              <select id="cc-build-theme" class="cc-build-theme"></select></div>
+            <button type="button" class="cc-btn cc-btn-quiet cc-hax-preview">Preview HAX appearance ↗</button>
+          </div>
+        </section>
+        <section id="cc-build-downloads" aria-labelledby="cc-build-downloads-title" hidden>
+          <h3 id="cc-build-downloads-title">Download files instead</h3>
+          <div class="cc-build-option">
+            <div><strong>For a backup or static web host</strong>
+              <p class="cc-muted">The student-facing HAX site, pictures and an offline reading view.
+                You do not need to download this before using Open in HAX.</p></div>
+            <a id="cc-build-zip" class="cc-btn cc-btn-quiet" href="#" download>Download course site (ZIP)</a>
+          </div>
+          <div class="cc-build-option">
+            <div><strong>For a new Canvas course</strong>
+              <p class="cc-muted">Import into a new, empty Canvas course. Items arrive unpublished;
+                keep the instructor section unpublished. This is not a HAX Browser import.</p></div>
+            <a id="cc-build-imscc" class="cc-btn cc-btn-quiet" href="#" download>Download for Canvas (.imscc)</a>
+          </div>
+          <div class="cc-build-option">
+            <div><strong>For reviewing or editing documents by hand</strong>
+              <p class="cc-muted">Word and HTML versions of all pages, including instructor material.
+                These are documents, not the editable HAX site.</p></div>
+            <a id="cc-build-docs" class="cc-btn cc-btn-quiet" href="#" download>Download all pages (Word + HTML)</a>
+          </div>
+        </section>
+        <section aria-labelledby="cc-hax-lite-option-title">
+          <h3 id="cc-hax-lite-option-title">Use your own HAX Lite server (advanced)</h3>
+          <p class="cc-muted">Only choose this if you already have a separate HAX Lite server address and account.
+            It copies the current student-facing course to that server as a new site.
+            <strong>This is not browser.hax.cloud.</strong></p>
+          <button id="cc-hax-lite-open" type="button" class="cc-btn cc-btn-quiet" aria-expanded="false"
+            aria-controls="cc-hax-lite">Connect my HAX Lite server</button>
+          <form id="cc-hax-lite" class="cc-hax-lite" hidden>
+          <p class="cc-muted">Approve publishing on your HAX Lite; no password or token is typed here.
+            Publishing again creates another site rather than updating an existing one.</p>
           <label for="cc-hax-lite-address">Your HAX Lite address</label>
           <input id="cc-hax-lite-address" type="url" required placeholder="https://lite.example.edu" autocomplete="url">
           <label for="cc-hax-lite-slug">Site path</label>
@@ -395,6 +445,39 @@
             <button id="cc-hax-lite-cancel" type="button" class="cc-btn cc-btn-quiet">Cancel</button>
           </div>
         </form>
+        </section>
+        <details id="cc-build-attribution" class="cc-build-attribution">
+          <summary>Attribution and permissions</summary>
+          <form id="cc-export-settings" class="cc-export-settings" aria-labelledby="cc-export-settings-title">
+            <h3 id="cc-export-settings-title">Credit and license for your exports</h3>
+            <p id="cc-export-settings-help" class="cc-muted">Optional: save attribution to include in your exported course Kit.
+              No license is assumed. A copy in your own HAX Workbench is not a public website. Only publish or
+              share material when its permissions allow it; “All rights reserved” does not grant public remix rights.
+              Attribution travels with the course. Review the Workbench’s site-wide author and license settings
+              before publishing.</p>
+            <p id="cc-export-settings-error" class="cc-banner cc-banner-error" role="alert" hidden></p>
+            <label for="cc-export-author">Author or attribution</label>
+            <input id="cc-export-author" maxlength="200" autocomplete="name" aria-describedby="cc-export-settings-help">
+            <label for="cc-export-license">Content license</label>
+            <select id="cc-export-license">
+              <option value="">Unspecified — no license granted</option>
+              <option value="CC-BY-4.0">Creative Commons Attribution 4.0 (CC BY)</option>
+              <option value="CC-BY-SA-4.0">Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA)</option>
+              <option value="CC0-1.0">CC0 1.0 — public domain dedication</option>
+              <option value="all-rights-reserved">All rights reserved — no public remix permission</option>
+            </select>
+            <label for="cc-export-source">Original source URL (optional)</label>
+            <input id="cc-export-source" type="url" maxlength="2048" placeholder="https://example.edu/course">
+            <label class="cc-check" for="cc-export-rights"><input id="cc-export-rights" type="checkbox">
+              I have permission to copy and edit the included course material and to apply the selected license,
+              if any. This does not automatically publish it.</label>
+            <button type="submit" class="cc-btn">Save attribution and permissions</button>
+            <p id="cc-export-settings-status" role="status" aria-live="polite"></p>
+          </form>
+        </details>
+      </details>
+      <details id="cc-build-setup" class="cc-build-setup" open>
+        <summary id="cc-build-setup-label">Build steps</summary>
       <article class="cc-card" id="cc-build-start">
         <h2>1. Choose how much the AI builds</h2>
         <div class="cc-providers" role="radiogroup" aria-label="Build option">
@@ -426,52 +509,11 @@
         </div>
         <p id="cc-build-estimate" class="cc-muted"></p>
       </article>
+      </details>
       <article class="cc-card cc-plan" id="cc-build-pages" hidden>
-        <div class="cc-head"><h2>3. Review the pages</h2>
-          <div class="cc-row">
-            <button id="cc-build-open-hax" type="button" class="cc-btn" hidden
-              aria-describedby="cc-build-open-hax-help">Open in HAX ↗</button>
-            <a id="cc-build-imscc" class="cc-btn cc-btn-quiet" href="#" download>Download for Canvas (.imscc)</a>
-            <a id="cc-build-zip" class="cc-btn cc-btn-quiet" href="#" download>Download course site (ZIP)</a>
-            <a id="cc-build-docs" class="cc-btn cc-btn-quiet" href="#" download>Download all pages (Word + HTML)</a>
-          </div></div>
-        <p class="cc-muted">Import the Canvas file into a new, empty Canvas course: everything arrives unpublished, as
-          one module per section. Keep the instructor section unpublished.</p>
-        <p id="cc-build-open-hax-help" class="cc-muted" hidden>Open in HAX copies the finished student-facing site,
-          including its theme and included pictures, to browser.hax.cloud after you approve it there.
-          Instructor-only pages are excluded. This opens an editable copy; it does not publish a public website
-          or keep later changes in sync. You can also download the course site ZIP.</p>
-        <section id="cc-hax-preflight" class="cc-banner" aria-labelledby="cc-hax-preflight-title" hidden>
-          <h3 id="cc-hax-preflight-title">HAX import check</h3>
-          <p id="cc-hax-preflight-summary" role="status" aria-live="polite"></p>
-          <ul id="cc-hax-preflight-problems" class="cc-list"></ul>
-        </section>
-        <form id="cc-export-settings" class="cc-export-settings" aria-labelledby="cc-export-settings-title">
-          <h3 id="cc-export-settings-title">Attribution and permissions</h3>
-          <p id="cc-export-settings-help" class="cc-muted">Save the attribution to include in your exported course Kit.
-            No license is assumed. A copy in your own HAX Workbench is not a public website. Only publish or
-            share material when its permissions allow it; “All rights reserved” does not grant public remix rights.
-            Attribution travels with the course. Review the Workbench’s site-wide author and license settings
-            before publishing.</p>
-          <p id="cc-export-settings-error" class="cc-banner cc-banner-error" role="alert" hidden></p>
-          <label for="cc-export-author">Author or attribution</label>
-          <input id="cc-export-author" maxlength="200" autocomplete="name" aria-describedby="cc-export-settings-help">
-          <label for="cc-export-license">Content license</label>
-          <select id="cc-export-license">
-            <option value="">Unspecified — no license granted</option>
-            <option value="CC-BY-4.0">Creative Commons Attribution 4.0 (CC BY)</option>
-            <option value="CC-BY-SA-4.0">Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA)</option>
-            <option value="CC0-1.0">CC0 1.0 — public domain dedication</option>
-            <option value="all-rights-reserved">All rights reserved — no public remix permission</option>
-          </select>
-          <label for="cc-export-source">Original source URL (optional)</label>
-          <input id="cc-export-source" type="url" maxlength="2048" placeholder="https://example.edu/course">
-          <label class="cc-check" for="cc-export-rights"><input id="cc-export-rights" type="checkbox">
-            I have permission to copy and edit the included course material and to apply the selected license,
-            if any. This does not automatically publish it.</label>
-          <button type="submit" class="cc-btn">Save attribution and permissions</button>
-          <p id="cc-export-settings-status" role="status" aria-live="polite"></p>
-        </form>
+        <h2>3. Review the pages</h2>
+        <p class="cc-muted">Review or revise your pages here. When every build step is complete,
+          use <strong>Open in HAX</strong> at the top to continue editing the student-facing site.</p>
         <div id="cc-build-list"></div>
         <button id="cc-build-discard" type="button" class="cc-btn cc-btn-quiet">Discard the built course</button>
       </article>
